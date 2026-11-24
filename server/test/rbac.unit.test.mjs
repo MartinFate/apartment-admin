@@ -107,6 +107,7 @@ const activeAdmin = { id: 1, username: 'admin', name: '超管', role: 'admin', s
   const r = runAuth({ token: tokenFor(activeAdmin), dbUser: activeAdmin })
   ok('有效账号放行', r.nextCalled === true && r.status === 200)
   ok('每个请求都实时查库一次', r.queries === 1, `实际 ${r.queries}`)
+  ok('admin 的 req.scope 为全局视角', r.req.scope?.all === true)
 }
 
 // ---- 3. authRequired：角色以库为准覆盖 token 快照 ----
@@ -115,6 +116,12 @@ const activeAdmin = { id: 1, username: 'admin', name: '超管', role: 'admin', s
   const r = runAuth({ token: tokenFor(activeAdmin), dbUser: { ...activeAdmin, role: 'operator' } })
   ok('库里角色覆盖 token 快照（降权即时生效）', r.nextCalled && r.req.user.role === 'operator', JSON.stringify(r.req.user))
   ok('覆盖后身份字段来自库 storeId/name', r.req.user.storeId === null && r.req.user.name === '超管')
+  ok('降权后作用域从全局变为空作用域（fail-closed）', r.req.scope?.all === false && r.req.scope?.storeId === null)
+}
+{
+  // 库里 store_id 实时变更 → req.scope 同步变化，调店后无需重新登录
+  const r = runAuth({ token: tokenFor(activeAdmin), dbUser: { ...activeAdmin, role: 'manager', store_id: 6 } })
+  ok('库里 store_id 生成门店作用域（调店即时生效）', r.req.scope?.all === false && r.req.scope?.storeId === 6, JSON.stringify(r.req.scope))
 }
 
 // ---- 4. requireRole：角色白名单判断 ----

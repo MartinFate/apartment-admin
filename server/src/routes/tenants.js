@@ -5,6 +5,7 @@ import { applyMeterReadings, calcUtility } from '../lib/utility.js'
 import { setAuditDetail } from '../lib/audit.js'
 import { pushEvent } from '../lib/wecom.js'
 import { requireRole } from '../auth.js'
+import { applyStoreFilter, denyIfOutOfScope } from '../lib/storeScope.js'
 
 const router = Router()
 // 财务写操作（房租收缴、改到期日）仅超级管理员与财务可执行。
@@ -22,12 +23,15 @@ function storeNameOf(storeId) {
 }
 
 router.get('/', (req, res) => {
-  const { storeId, status, keyword } = req.query
+  const { status, keyword } = req.query
+  // 非 admin 忽略前端传来的门店筛选，强制锁定本店；叠加两个条件会误查出空集。
+  const storeId = req.scope && !req.scope.all ? req.scope.storeId : req.query.storeId
   const where = []
   const params = []
   if (storeId) { where.push('store_id=?'); params.push(+storeId) }
   if (status) { where.push('status=?'); params.push(status) }
   if (keyword) { where.push('(name LIKE ? OR phone LIKE ?)'); const kw = `%${keyword}%`; params.push(kw, kw) }
+  applyStoreFilter(req.scope, where, params, 'store_id')
   const sql = `SELECT * FROM tenants ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`
   const rows = db.prepare(sql).all(...params)
   res.json({ list: rows.map(parseRow), total: rows.length })
@@ -38,6 +42,10 @@ router.post('/', (req, res) => {
   if (!b.name) return res.status(400).json({ message: '姓名必填' })
   if (!b.storeId) return res.status(400).json({ message: '请选择门店' })
   if (!b.roomId) return res.status(400).json({ message: '请选择入住房间' })
+  if (denyIfOutOfScope(req, res, b.storeId)) return
+  const targetRoom = db.prepare('SELECT id, store_id FROM rooms WHERE id=?').get(+b.roomId)
+  if (!targetRoom) return res.status(400).json({ message: '入住房间不存在' })
+  if (targetRoom.store_id !== +b.storeId) return res.status(400).json({ message: '所选房间不属于该门店' })
   if (b.status !== 'left') {
     const occupied = db
       .prepare("SELECT 1 FROM tenants WHERE room_id=? AND status='active' LIMIT 1")
@@ -124,9 +132,22 @@ router.put('/:id', (req, res) => {
   const b = req.body || {}
   const cur = db.prepare('SELECT * FROM tenants WHERE id=?').get(id)
   if (!cur) return res.status(404).json({ message: '租户不存在' })
+  if (denyIfOutOfScope(req, res, cur.store_id)) return
   const oldRoom = cur.room_id
   const newRoom = b.roomId !== undefined ? (b.roomId ? +b.roomId : null) : cur.room_id
   const newStatus = b.status !== undefined ? b.status : cur.status
+  const nextStore = b.storeId ? +b.storeId : cur.store_id
+  if (denyIfOutOfScope(req, res, nextStore)) return
+  // 租户跨店会让已生成的收款记录 store_id 与租户不一致，历史财务归属无法自洽；
+  // 需要在新门店重新入住，而不是把已有租户挪过去。
+  if (nextStore !== cur.store_id) {
+    return res.status(400).json({ message: '不支持跨门店转移租户，请在目标门店重新办理入住' })
+  }
+  if (newRoom && newStatus !== 'left') {
+    const roomRow = db.prepare('SELECT store_id FROM rooms WHERE id=?').get(newRoom)
+    if (!roomRow) return res.status(400).json({ message: '所选房间不存在' })
+    if (roomRow.store_id !== nextStore) return res.status(400).json({ message: '所选房间不属于该门店' })
+  }
   // 退房时间：状态变为 left 时记录（恢复入住则清空），保证与首页退房按钮口径一致
   const checkoutDate = newStatus === 'left'
     ? (cur.status !== 'left' ? nowLocal() : (cur.check_out_date || nowLocal()))
@@ -194,6 +215,8 @@ router.put('/:id', (req, res) => {
 router.delete('/:id', (req, res) => {
   const id = +req.params.id
   const cur = db.prepare('SELECT * FROM tenants WHERE id=?').get(id)
+  if (!cur) return res.status(404).json({ message: '租户不存在' })
+  if (denyIfOutOfScope(req, res, cur.store_id)) return
   if (cur) {
     setAuditDetail(req, {
       tenantName: cur.name,
@@ -219,7 +242,9 @@ router.post('/:id/due-date', financeWrite, (req, res) => {
   const id = +req.params.id
   const { rentDueDate } = req.body || {}
   if (!rentDueDate) return res.status(400).json({ message: '请选择日期' })
-  const cur = db.prepare('SELECT name, room_id, rent_due_date FROM tenants WHERE id=?').get(id)
+  const cur = db.prepare('SELECT name, room_id, rent_due_date, store_id FROM tenants WHERE id=?').get(id)
+  if (!cur) return res.status(404).json({ message: '租户不存在' })
+  if (denyIfOutOfScope(req, res, cur.store_id)) return
   setAuditDetail(req, {
     tenantName: cur?.name || '',
     roomNo: roomNoOf(cur?.room_id),
@@ -242,6 +267,7 @@ router.post('/:id/collect', financeWrite, (req, res) => {
   const b = req.body || {}
   const t = db.prepare('SELECT * FROM tenants WHERE id=?').get(id)
   if (!t) return res.status(404).json({ message: '租户不存在' })
+  if (denyIfOutOfScope(req, res, t.store_id)) return
   if (!b.newDue) return res.status(400).json({ message: '请选择房租延期日' })
 
   const rentAmount = Number(b.rentAmount ?? b.amount) || 0
@@ -326,6 +352,7 @@ router.post('/:id/checkout', (req, res) => {
   const id = +req.params.id
   const t = db.prepare('SELECT * FROM tenants WHERE id=?').get(id)
   if (!t) return res.status(404).json({ message: '租户不存在' })
+  if (denyIfOutOfScope(req, res, t.store_id)) return
   // 记录退房时间（北京时间，带时分秒）
   const outAt = nowLocal()
   const roomNo = roomNoOf(t.room_id)

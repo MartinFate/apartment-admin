@@ -8,6 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import db from '../db.js'
 import { authRequired } from '../auth.js'
+import { denyIfOutOfScope } from '../lib/storeScope.js'
 
 const router = Router()
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -69,10 +70,21 @@ function writeAtt(id, att) {
   db.prepare('UPDATE tenants SET attachments=? WHERE id=?').run(JSON.stringify(att), id)
 }
 
+// 附件含身份证/合同，读写前都必须校验租户归属门店。
+// 放在 multer 之前，越权请求不会先落盘再被拒绝。
+function tenantInScope(req, res, next) {
+  const t = getTenant(+req.params.id)
+  if (!t) return res.status(404).json({ message: '租户不存在' })
+  if (denyIfOutOfScope(req, res, t.store_id)) return
+  req.tenant = t
+  next()
+}
+
 // 上传（可同时带 idCardFront / idCardBack / contracts[]）
 router.post(
   '/tenants/:id',
   authRequired,
+  tenantInScope,
   upload.fields([
     { name: 'idCardFront', maxCount: 1 },
     { name: 'idCardBack', maxCount: 1 },
@@ -106,7 +118,7 @@ router.post(
 )
 
 // 删除某个附件：field = idCardFront | idCardBack | contract（contract 需 ?index=N）
-router.delete('/tenants/:id/:field', authRequired, (req, res) => {
+router.delete('/tenants/:id/:field', authRequired, tenantInScope, (req, res) => {
   const id = +req.params.id
   const field = req.params.field
   const index = req.query.index !== undefined ? +req.query.index : null
@@ -138,7 +150,7 @@ router.delete('/tenants/:id/:field', authRequired, (req, res) => {
 // 读取附件图片：需登录（浏览器 <img> 不会附带 Authorization 头，前端改为 fetch + blob: URL 加载）。
 // 同时强制按白名单返回图片 Content-Type + nosniff，避免历史/伪造的非图片文件被当作 HTML 执行。
 // 身份核验之外还禁止缓存，避免身份证等 PII 落到共享浏览器缓存里。
-router.get('/tenants/:id/:filename', authRequired, (req, res) => {
+router.get('/tenants/:id/:filename', authRequired, tenantInScope, (req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   const fp = path.join(UPLOAD_DIR, 'tenants', String(req.params.id), path.basename(req.params.filename))
   const type = IMAGE_TYPES[extOf(fp)]

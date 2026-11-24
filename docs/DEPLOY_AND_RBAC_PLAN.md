@@ -2,7 +2,7 @@
 
 > 适用对象：`apartment-admin` 纯前端工程（Vue3 + Vite + Ant Design Vue + Pinia）。
 > 本文目标：明确「本地自用」与「上云多人」两种部署下的存储方案优劣，以及权限管理应该在何时、做到什么程度。
-> 状态：**部分已落地（2026-11-24 更新）**。阶段一（本地 SQLite + 登录 + 用户表）早已交付；「模块级 RBAC」已于 v1.5 启用（`authRequired` 实时查库 + `requireRole` 挂载 + 财务写限 admin/finance），但本文 §6「阶段二」所述的**门店级数据隔离与附件按店隔离仍未实现**。下文规划内容保留作阶段二参考。
+> 状态：**权限部分已全部落地（2026-11-24 更新）**。阶段一（本地 SQLite + 登录 + 用户表）早已交付；「模块级 RBAC」于 v1.5 启用（`authRequired` 实时查库 + `requireRole` 挂载 + 财务写限 admin/finance）；本文 §6「阶段二」所述的**门店级数据隔离与附件按店隔离**已于 v1.6 通过统一 `lib/storeScope.js` 落地（admin 跨店、其余角色锁定 `store_id`、未绑定 fail-closed）。下文规划内容保留作架构参考；部署形态仍为单机 SQLite，尚未上云。
 
 ---
 

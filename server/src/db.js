@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS reminders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tenant_id INTEGER DEFAULT NULL,
   tenant_name TEXT DEFAULT '',
+  store_id INTEGER DEFAULT NULL,         -- 门店隔离：提醒归属门店（store_name 保留作展示快照）
   store_name TEXT DEFAULT '',
   room_no TEXT DEFAULT '',
   type TEXT DEFAULT '',
@@ -176,6 +177,12 @@ CREATE INDEX IF NOT EXISTS idx_push_created ON push_logs(created_at);
   addCol('rooms', 'meter_date', "TEXT DEFAULT ''")
   addCol('stores', 'water_price', 'NUMERIC DEFAULT 0')
   addCol('stores', 'electricity_price', 'NUMERIC DEFAULT 0')
+  // 门店级数据隔离：历史提醒无 store_id，按租户反查回填；无法回填的保持 NULL（admin 可见、店长不可见）
+  addCol('reminders', 'store_id', 'INTEGER DEFAULT NULL')
+  db.exec(`UPDATE reminders SET store_id=(SELECT store_id FROM tenants WHERE tenants.id=reminders.tenant_id)
+           WHERE store_id IS NULL AND tenant_id IS NOT NULL
+             AND EXISTS (SELECT 1 FROM tenants WHERE tenants.id=reminders.tenant_id)`)
+  db.exec('CREATE INDEX IF NOT EXISTS idx_reminders_store ON reminders(store_id)')
 
   // 收款记录的水电费明细
   addCol('payments', 'rent_amount', 'NUMERIC DEFAULT 0')

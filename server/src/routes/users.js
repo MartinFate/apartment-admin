@@ -31,11 +31,19 @@ router.post('/', (req, res) => {
     return res.status(409).json({ message: '用户名已存在' })
   }
   const r = ROLES.includes(role) ? role : 'operator'
+  const sid = storeId ? +storeId : null
+  // 门店隔离后，未绑定门店的非 admin 账号看不到任何数据：建号时就挡住这种配置错误。
+  if (r !== 'admin' && !sid) {
+    return res.status(400).json({ message: '非管理员账号必须绑定门店' })
+  }
+  if (sid && !db.prepare('SELECT 1 FROM stores WHERE id=?').get(sid)) {
+    return res.status(400).json({ message: '门店不存在' })
+  }
   const info = db
     .prepare(
       'INSERT INTO users (username, password_hash, name, role, store_id, status, created_at) VALUES (?,?,?,?,?,?,?)'
     )
-    .run(username, hashPassword(password), name, r, storeId || null, status || 'active', nowLocal())
+    .run(username, hashPassword(password), name, r, sid, status || 'active', nowLocal())
   res.status(201).json(parseRow(publicRow(info.lastInsertRowid)))
 })
 
@@ -53,8 +61,14 @@ router.put('/:id', (req, res) => {
     }
   }
   const nextRole = ROLES.includes(role) ? role : cur.role
-  const nextStore = storeId !== undefined ? storeId : cur.store_id
+  const nextStore = storeId !== undefined ? (storeId ? +storeId : null) : cur.store_id
   const nextStatus = status || cur.status
+  if (nextRole !== 'admin' && !nextStore) {
+    return res.status(400).json({ message: '非管理员账号必须绑定门店' })
+  }
+  if (nextStore && !db.prepare('SELECT 1 FROM stores WHERE id=?').get(nextStore)) {
+    return res.status(400).json({ message: '门店不存在' })
+  }
   // 账号字段与密码两个更新必须原子，避免出现「角色已改但密码没换」的半更新状态。
   db.transaction(() => {
     db.prepare('UPDATE users SET name=?, role=?, store_id=?, status=? WHERE id=?').run(

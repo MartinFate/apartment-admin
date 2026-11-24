@@ -1,14 +1,23 @@
 import { Router } from 'express'
 import db from '../db.js'
 import { todayStr } from '../lib/helpers.js'
+import { applyStoreFilter } from '../lib/storeScope.js'
 
 const router = Router()
 
 router.get('/summary', (req, res) => {
   const today = new Date(todayStr())
-  const stores = db.prepare('SELECT * FROM stores').all()
-  const rooms = db.prepare('SELECT * FROM rooms').all()
-  const tenants = db.prepare('SELECT * FROM tenants').all()
+  // 统计口径与列表一致：admin 看全店，其余角色只看自己门店（未绑定门店则全为 0）。
+  const scoped = (table, storeColumn) => {
+    const where = []
+    const params = []
+    applyStoreFilter(req.scope, where, params, storeColumn)
+    return db.prepare(`SELECT * FROM ${table} ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`).all(...params)
+  }
+  // stores 本身没有 store_id，用主键 id 作为门店标识；业务表用各自的 store_id。
+  const stores = scoped('stores', 'id')
+  const rooms = scoped('rooms', 'store_id')
+  const tenants = scoped('tenants', 'store_id')
 
   const storeCount = stores.length
   const roomCount = rooms.length

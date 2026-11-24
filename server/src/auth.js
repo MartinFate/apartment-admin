@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
 import crypto from 'node:crypto'
 import db from './db.js'
+import { getScope } from './lib/storeScope.js'
 
 const DEFAULT_SECRET = 'apartment-dev-secret-change-me'
 const configured = (process.env.JWT_SECRET || '').trim()
@@ -75,6 +76,8 @@ export function authRequired(req, res, next) {
     storeId: u.store_id,
     status: u.status
   }
+  // 门店作用域来自库里的实时 store_id，管理员调店后立即生效；admin 跨全店。
+  req.scope = getScope(req.user)
   next()
 }
 
