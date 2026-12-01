@@ -151,7 +151,6 @@ append_env_key WECOM_BOT_ALLOWED_CHATS ''
 append_env_key WECOM_BOT_ALLOWED_USERS ''
 append_env_key WECOM_BOT_ALLOW_SINGLE 0
 append_env_key WECOM_BOT_SHOW_NAME 1
-append_env_key WECOM_BOT_SHOW_RENT 1
 append_env_key WECOM_BOT_SHOW_METER 1
 append_env_key WECOM_BOT_REPLY_UNKNOWN 1
 append_env_key WECOM_BOT_RATE_LIMIT 10

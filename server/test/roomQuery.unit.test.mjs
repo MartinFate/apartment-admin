@@ -16,13 +16,13 @@ const TODAY = '2026-11-16'
 const row = (o = {}) => ({
   room_no: '604', status: 'cleaning', rent: 600, floor: 6, area: 25,
   water_meter: 123, electricity_meter: 456, meter_date: '2026-11-01',
-  store_name: '古城公寓', resident: '', rent_due_date: '', ...o
+  store_name: '古城公寓', resident: '', rent_due_date: '', check_in_date: '', ...o
 })
 const ROWS = [
   row({ room_no: 'A-203', status: 'empty', rent: 600, store_name: '阳光公寓' }),
   row({ room_no: 'B-105', status: 'empty', rent: 550 }),
-  row({ room_no: '302', status: 'rented', rent: 620, resident: '刘虹', rent_due_date: '2026-11-20' }),
-  row({ room_no: '201', status: 'rented', rent: 800, resident: '王五', rent_due_date: '2026-11-10' }),
+  row({ room_no: '302', status: 'rented', rent: 620, resident: '刘虹', rent_due_date: '2026-11-20', check_in_date: '2026-10-18' }),
+  row({ room_no: '201', status: 'rented', rent: 800, resident: '王五', rent_due_date: '2026-11-10', check_in_date: '2026-09-05' }),
   row(),
   row({ room_no: 'B-9', status: 'maintenance', rent: 0 })
 ]
@@ -43,8 +43,8 @@ ok('白名单逗号拆分去空格', JSON.stringify(cfg({ WECOM_BOT_ALLOWED_CHAT
 ok('成员白名单拆分', JSON.stringify(cfg({ WECOM_BOT_ALLOWED_USERS: 'u1,u2' }).allowedUsers) === '["u1","u2"]')
 ok('默认不允许单聊', cfg({}).allowSingle === false)
 ok('单聊开关可打开', cfg({ WECOM_BOT_ALLOW_SINGLE: '1' }).allowSingle === true)
-ok('默认显示姓名金额表读数', cfg({}).showName && cfg({}).showRent && cfg({}).showMeter)
-ok('脱敏开关 0 生效', cfg({ WECOM_BOT_SHOW_NAME: '0', WECOM_BOT_SHOW_RENT: '0', WECOM_BOT_SHOW_METER: '0' }).showName === false)
+ok('默认显示姓名与表读数', cfg({}).showName && cfg({}).showMeter)
+ok('脱敏开关 0 生效', cfg({ WECOM_BOT_SHOW_NAME: '0', WECOM_BOT_SHOW_METER: '0' }).showName === false)
 ok('限流默认 10', cfg({}).rateLimit === 10)
 ok('限流上限夹取 60', cfg({ WECOM_BOT_RATE_LIMIT: '999' }).rateLimit === 60)
 ok('限流下限夹取 1', cfg({ WECOM_BOT_RATE_LIMIT: '-5' }).rateLimit === 1)
@@ -59,6 +59,9 @@ ok('清理零宽字符与多余空格', normalizeText('  房\u200b态   总览  
 ok('空文本返回 unknown', parseCommand('   ').kind === 'unknown')
 ok('解析 房态', parseCommand('房态').kind === 'overview')
 ok('解析 总览 别名', parseCommand('总览').kind === 'overview')
+ok('解析 在住', parseCommand('在住').kind === 'rented')
+ok('解析 在住房间 别名', parseCommand('在住房间').kind === 'rented')
+ok('解析 rented 英文别名', parseCommand('RENTED').kind === 'rented')
 ok('解析 空房', parseCommand('空房').kind === 'empty')
 ok('解析 可租 别名', parseCommand('可租').kind === 'empty')
 ok('解析 待清扫', parseCommand('待清扫').kind === 'cleaning')
@@ -98,6 +101,8 @@ const s = snap()
 ok('快照总数正确', s.total === 6)
 ok('空房计数 2', s.counts.empty === 2)
 ok('在住计数 2', s.counts.rented === 2)
+ok('在住列表 2 间', s.rentedRooms.length === 2)
+ok('快照含入住时间', s.rentedRooms[0].checkIn === '2026-10-18')
 ok('待清扫计数 1', s.counts.cleaning === 1)
 ok('维修计数 1', s.counts.maintenance === 1)
 ok('空房列表 2 间', s.emptyRooms.length === 2)
@@ -124,9 +129,24 @@ ok('总览含空房房号', total.reply.includes('A-203'))
 ok('总览含待清扫房号', total.reply.includes('604'))
 ok('总览含到期房号与姓名', total.reply.includes('302') && total.reply.includes('刘虹'))
 ok('总览含逾期房号', total.reply.includes('201') && total.reply.includes('王五'))
-ok('总览含金额', total.reply.includes('¥600'))
+ok('总览不显示任何房租', !total.reply.includes('¥'))
+ok('总览在住逐条显示房号/入住人/入住时间/到期时间',
+  total.reply.includes('302') && total.reply.includes('刘虹') &&
+  total.reply.includes('入住 2026-10-18') && total.reply.includes('到期 2026-11-20'))
+ok('总览空房按门店分组只列房号',
+  total.reply.includes('阳光公寓：A-203') && total.reply.includes('古城公寓：B-105') &&
+  !total.reply.includes('> 古城公寓 B-105'))
+const rentedReply = handleQuery({ text: '在住', database: fakeDb(), today: TODAY, cfg: cAll }).reply
+ok('在住命令含在住数', rentedReply.includes('在住：2 间'))
+ok('在住命令含房号与入住人', rentedReply.includes('302') && rentedReply.includes('刘虹'))
+ok('在住命令含入住时间与到期时间',
+  rentedReply.includes('入住 2026-10-18') && rentedReply.includes('到期 2026-11-20'))
+ok('在住命令不含房租', !rentedReply.includes('¥'))
+ok('在住命令不含空房', !rentedReply.includes('A-203'))
 const emptyReply = handleQuery({ text: '空房', database: fakeDb(), today: TODAY, cfg: cAll }).reply
 ok('空房命令含空房数', emptyReply.includes('空房：2 间'))
+ok('空房命令按门店分组', emptyReply.includes('阳光公寓：A-203') && emptyReply.includes('古城公寓：B-105'))
+ok('空房命令不含房租', !emptyReply.includes('¥'))
 ok('空房命令不含在住房号', !emptyReply.includes('302'))
 const cleaningReply = handleQuery({ text: '待清扫', database: fakeDb(), today: TODAY, cfg: cAll }).reply
 ok('待清扫命令含 604', cleaningReply.includes('604'))
@@ -134,6 +154,7 @@ const dueReply = handleQuery({ text: '到期', database: fakeDb(), today: TODAY,
 ok('到期命令含逾期与将到期', dueReply.includes('已逾期') && dueReply.includes('7 天内到期'))
 ok('帮助命令列出全部命令', handleQuery({ text: '帮助', database: fakeDb(), today: TODAY, cfg: cAll }).reply === buildHelp())
 ok('帮助声明只读', buildHelp().includes('不提供任何修改操作'))
+ok('帮助列出在住命令', buildHelp().includes('`在住`'))
 const detail = handleQuery({ text: '604', database: fakeDb(), today: TODAY, cfg: cAll }).reply
 ok('单房间命令显示状态', detail.includes('古城公寓 604 · 待清扫'))
 ok('单房间命令显示水电表', detail.includes('水表 123 / 电表 456'))
@@ -142,16 +163,20 @@ ok('单房间未找到有提示', handleQuery({ text: '9999', database: fakeDb()
 ok('未知命令默认回提示', handleQuery({ text: '随便说点什么', database: fakeDb(), today: TODAY, cfg: cAll }).reply.includes('未识别的命令'))
 ok('未知命令可静默', handleQuery({ text: '随便说点什么', database: fakeDb(), today: TODAY, cfg: cfg({ WECOM_BOT_REPLY_UNKNOWN: '0' }) }).reply === '')
 ok('未知命令不回显用户输入', !handleQuery({ text: '<script>alert(1)</script>', database: fakeDb(), today: TODAY, cfg: cAll }).reply.includes('script'))
-const cHide = cfg({ WECOM_BOT_SHOW_NAME: '0', WECOM_BOT_SHOW_RENT: '0', WECOM_BOT_SHOW_METER: '0' })
+const cHide = cfg({ WECOM_BOT_SHOW_NAME: '0', WECOM_BOT_SHOW_METER: '0' })
 const hidden = handleQuery({ text: '房态', database: fakeDb(), today: TODAY, cfg: cHide }).reply
 ok('关闭姓名后不出现姓名', !hidden.includes('刘虹') && !hidden.includes('王五'))
-ok('关闭金额后不出现金额', !hidden.includes('¥600'))
+ok('任何配置都不出现房租', !hidden.includes('¥') && !total.reply.includes('¥'))
 ok('关闭表读数后单房间不显示表', !handleQuery({ text: '604', database: fakeDb(), today: TODAY, cfg: cHide }).reply.includes('水表'))
 ok('脱敏后仍能看到房号', hidden.includes('A-203'))
-const many = Array.from({ length: 800 }, (_, i) => row({ room_no: `R${i}`, status: 'empty' }))
-const listReply = handleQuery({ text: '空房', database: fakeDb(many), today: TODAY, cfg: cAll }).reply
-ok('列表最多列 15 间后提示另有', listReply.includes('另有'))
-const longNames = Array.from({ length: 20 }, (_, i) => row({ room_no: `R${i}`, status: 'empty', store_name: '店'.repeat(300) }))
+const many = Array.from({ length: 800 }, (_, i) => row({
+  room_no: `R${i}`, status: 'rented', resident: '住户',
+  rent_due_date: '2026-11-20', check_in_date: '2026-10-01'
+}))
+const listReply = handleQuery({ text: '在住', database: fakeDb(many), today: TODAY, cfg: cAll }).reply
+ok('在住列表最多列 15 间后提示另有', listReply.includes('另有 785 间'))
+const longNames = Array.from({ length: 20 }, (_, i) =>
+  row({ room_no: `R${i}`, status: 'empty', store_name: `${'店'.repeat(300)}${i}` }))
 const longReply = handleQuery({ text: '空房', database: fakeDb(longNames), today: TODAY, cfg: cAll }).reply
 ok('超长内容被截断', Buffer.byteLength(longReply, 'utf8') <= 3600 && longReply.includes('内容已截断'))
 ok('空库总览不报错', handleQuery({ text: '房态', database: fakeDb([]), today: TODAY, cfg: cAll }).reply.includes('共 0 间'))

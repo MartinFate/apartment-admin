@@ -113,9 +113,9 @@ npm start              # :3000，启动即建表 + 种子
 
 3. `cd server && npm install && sudo systemctl restart apartment-admin`；日志出现 `[wecom-bot] 认证成功` 即就绪。
 
-**群里可用命令（只读）**：`房态`（总览）、`空房`、`待清扫`、`到期`（7 天内 + 已逾期）、`604`（单个房间详情）、`帮助`。
+**群里可用命令（只读）**：`房态`（总览）、`在住`（逐条列出房号 / 入住人 / 入住时间 / 到期时间）、`空房`（按门店汇总房号）、`待清扫`、`到期`（7 天内 + 已逾期）、`604`（单个房间详情）、`帮助`。所有查询均不显示房租。
 
-**安全边界**：只解析白名单命令，不接大模型，不提供任何写操作；默认只允许群聊；`msgid` 排重 + 每群 60 秒限流；每次查询写一条 `audit_logs`（actor 标记企微机器人）；手机号 / 身份证 / 附件不查询也不输出，姓名 / 金额 / 表读数可分别用 `WECOM_BOT_SHOW_*` 关闭。未配置凭证或 SDK 缺失时完全不启动，不影响主服务与 L1 推送。
+**安全边界**：只解析白名单命令，不接大模型，不提供任何写操作；默认只允许群聊；`msgid` 排重 + 每群 60 秒限流；每次查询写一条 `audit_logs`（actor 标记企微机器人）；手机号 / 身份证 / 附件不查询也不输出，房租一律不输出，姓名 / 表读数可用 `WECOM_BOT_SHOW_NAME` / `WECOM_BOT_SHOW_METER` 关闭。未配置凭证或 SDK 缺失时完全不启动，不影响主服务与 L1 推送。
 
 ```bash
 node server/scripts/wecom-bot-check.mjs        # 用真实数据库渲染答案，不联网、不发消息
@@ -147,7 +147,7 @@ node --check server/src/lib/wecomBot.js          # 或遍历 server/src 全量
 node server/test/audit.unit.test.mjs             # 40 项（审计采集/脱敏/CSV 防注入）
 node server/test/wecom.unit.test.mjs             # 69 项（配置/URL 白名单/日期/汇总/事件/幂等）
 node server/test/date.unit.test.mjs              # 21 项（到期日锚点与月末夹取）
-node server/test/roomQuery.unit.test.mjs         # 108 项（命令/白名单/快照/脱敏/去重/限流）
+node server/test/roomQuery.unit.test.mjs         # 123 项（命令/白名单/快照/脱敏/去重/限流）
 node server/test/rbac.unit.test.mjs              # 20 项（查库校验/禁用与降级即时失效/角色白名单/作用域）
 node server/test/sqlshape.unit.test.mjs          # 5 项（SQL 列数/占位符/参数一致性，防参数错位）
 node server/test/storeScope.unit.test.mjs        # 21 项（作用域解析/越权拦截/查询过滤/未绑定 fail-closed）
