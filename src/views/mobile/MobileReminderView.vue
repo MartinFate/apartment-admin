@@ -69,8 +69,8 @@ function countBy(status) {
 // 统计随当前状态筛选联动，口径与桌面「提醒中心」StatCards 一致
 const statItems = computed(() => [
   { label: '提醒总数', value: list.value.length },
-  { label: '未读', value: countBy('unread'), color: '#cf1322' },
-  { label: '已读', value: countBy('read'), color: '#8c8c8c' }
+  { label: '未读', value: countBy('unread'), tone: 'danger' },
+  { label: '已读', value: countBy('read') }
 ])
 
 const doingIds = new Set()

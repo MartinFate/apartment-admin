@@ -31,33 +31,19 @@
       </a-space>
     </div>
 
-    <a-card size="small" style="margin-bottom: 12px">
-      <a-row :gutter="16" align="middle">
-        <a-col :xs="12" :sm="6">
-          <a-statistic title="查看月份" :value="filterMonth || '全部'" />
-        </a-col>
-        <a-col :xs="12" :sm="6">
-          <a-statistic title="收款笔数" :value="list.length" suffix="笔" />
-        </a-col>
-        <a-col :xs="12" :sm="6">
-          <a-statistic
-            title="合计金额"
-            :value="totalAmount"
-            prefix="¥"
-            :value-style="{ color: '#cf1322' }"
-          />
-        </a-col>
-        <a-col :xs="12" :sm="6">
-          <div style="font-size: 12px; color: #8c8c8c; margin-bottom: 4px">按门店小计</div>
-          <template v-if="monthlyByStore.length">
-            <div v-for="s in monthlyByStore" :key="s.store" style="font-size: 12px; line-height: 18px">
-              {{ s.store }}：¥{{ s.amount }}（{{ s.count }}笔）
-            </div>
-          </template>
-          <div v-else style="font-size: 12px; color: #8c8c8c">—</div>
-        </a-col>
-      </a-row>
-    </a-card>
+      <div class="stat-strip">
+        <span>查看月份 <b>{{ filterMonth || '全部' }}</b></span>
+        <span>收款笔数 <b>{{ list.length }}</b></span>
+        <span>合计金额 <b class="stat-amount">¥{{ money(totalAmount) }}</b></span>
+      </div>
+      <a-card size="small" class="subtotal-card" v-if="monthlyByStore.length">
+        <div class="subtotal-title">按门店小计</div>
+        <div class="subtotal-list">
+          <span v-for="s in monthlyByStore" :key="s.store" class="subtotal-item">
+            {{ s.store }}：<b>¥{{ money(s.amount) }}</b>（{{ s.count }} 笔）
+          </span>
+        </div>
+      </a-card>
 
     <a-table
       :columns="columns"
@@ -70,20 +56,20 @@
     >
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'amount'">
-          <span style="color: #cf1322; font-weight: 600">¥{{ record.amount }}</span>
+          <span class="amount-cell">¥{{ money(record.amount) }}</span>
         </template>
         <template v-else-if="column.key === 'utility'">
           <template v-if="hasUtility(record)">
-            <div style="font-size: 12px; line-height: 16px">
-              水 ¥{{ record.waterFee }}（{{ record.waterUsage }}）
+            <div class="utility-line">
+              水 ¥{{ money(record.waterFee) }}（{{ record.waterUsage }}）
               <span class="u-mode">{{ modeText(record.waterMode || record.utilityMode) }}</span>
             </div>
-            <div style="font-size: 12px; line-height: 16px">
-              电 ¥{{ record.electricityFee }}（{{ record.electricityUsage }}）
+            <div class="utility-line">
+              电 ¥{{ money(record.electricityFee) }}（{{ record.electricityUsage }}）
               <span class="u-mode">{{ modeText(record.electricityMode || record.utilityMode) }}</span>
             </div>
           </template>
-          <span v-else style="color: #bfbfbf">—</span>
+          <span v-else class="cell-empty">—</span>
         </template>
         <template v-else-if="column.key === 'period'">
           <div class="due-new">{{ record.rentNewDue || '—' }}</div>
@@ -97,7 +83,7 @@
       </template>
 
       <template #emptyText>
-        <span style="color: #8c8c8c">暂无收款记录。可在「工作台」当前在住里点击「房租收缴」生成。</span>
+        <span class="cell-empty">暂无收款记录。可在「工作台」当前在住里点击「房租收缴」生成。</span>
       </template>
     </a-table>
 
@@ -114,7 +100,7 @@
         <a-alert
           type="warning"
           show-icon
-          style="margin-top: 16px"
+          class="detail-alert"
           message="删除收款记录需谨慎"
           description="删除后该笔收款将从账单中消失、合计金额随之变化，且不可撤销。若本笔为抄表计费，房间水电表读数不会回退，下次计费基数可能偏小；删除操作会记入操作日志，可追溯。"
         />
@@ -157,13 +143,18 @@ const columns = [
   { title: '租户', dataIndex: 'tenantName', key: 'tenantName', width: 90 },
   { title: '所属门店', dataIndex: 'storeName', key: 'storeName' },
   { title: '房间', dataIndex: 'roomNo', key: 'roomNo', width: 80 },
-  { title: '收取金额', key: 'amount', width: 100 },
+  { title: '收取金额', key: 'amount', width: 110, align: 'right' },
   { title: '其中水电费', key: 'utility', width: 160 },
   { title: '房租到期日', key: 'period', width: 150 },
   { title: '收款日期', dataIndex: 'paidAt', key: 'paidAt', width: 160 },
   { title: '备注', dataIndex: 'remark', key: 'remark', ellipsis: true },
   { title: '操作', key: 'action', width: 90 }
 ]
+
+// 千分位金额，与工作台收款弹窗口径一致
+function money(n) {
+  return new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(n) || 0)
+}
 
 const totalAmount = computed(() => list.value.reduce((sum, p) => sum + (p.amount || 0), 0))
 
@@ -218,14 +209,14 @@ const removing = ref(false)
 const detailRows = computed(() => {
   const p = current.value
   if (!p) return []
-  const money = (n) => `¥${n ?? 0}`
+  const yuan = (n) => `¥${money(n)}`
   const rows = [
     ['收款单号', p.no || '—'],
     ['租户', p.tenantName || '—'],
     ['所属门店', p.storeName || '—'],
     ['房间', p.roomNo || '—'],
-    ['收取金额', money(p.amount)],
-    ['其中房租', money(p.rentAmount)],
+    ['收取金额', yuan(p.amount)],
+    ['其中房租', yuan(p.rentAmount)],
     ['收款日期', p.paidAt || '—'],
     ['录入时间', p.createdAt || '—'],
     ['房租到期日', p.rentNewDue || '—'],
@@ -237,8 +228,8 @@ const detailRows = computed(() => {
   ]
   if (hasUtility(p)) {
     rows.push(
-      ['水费', `${money(p.waterFee)} · ${modeText(p.waterMode || p.utilityMode) || '未标注'} · 用量 ${p.waterUsage ?? 0}`],
-      ['电费', `${money(p.electricityFee)} · ${modeText(p.electricityMode || p.utilityMode) || '未标注'} · 用量 ${p.electricityUsage ?? 0}`],
+      ['水费', `${yuan(p.waterFee)} · ${modeText(p.waterMode || p.utilityMode) || '未标注'} · 用量 ${p.waterUsage ?? 0}`],
+      ['电费', `${yuan(p.electricityFee)} · ${modeText(p.electricityMode || p.utilityMode) || '未标注'} · 用量 ${p.electricityUsage ?? 0}`],
       ['水表读数', String(p.waterReading ?? 0)],
       ['电表读数', String(p.electricityReading ?? 0)]
     )
@@ -275,13 +266,43 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+/* 统计条：中性数字，金额不用红色表达 */
+.stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: baseline;
+  padding: 16px 0 8px;
+}
+.stat-strip > span { font-size: 14px; color: rgba(0, 0, 0, 0.65); }
+.stat-strip b {
+  font-size: 16px;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.88);
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.stat-amount { font-size: 24px !important; }
+.subtotal-card { border: 1px solid #f0f0f0; border-radius: 8px; margin-bottom: 16px; }
+.subtotal-title { font-size: 14px; color: rgba(0, 0, 0, 0.65); margin-bottom: 8px; }
+.subtotal-list { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+.subtotal-item { font-size: 12px; color: rgba(0, 0, 0, 0.65); line-height: 1.5; }
+.subtotal-item b { color: rgba(0, 0, 0, 0.88); font-variant-numeric: tabular-nums; }
+
+.amount-cell {
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+.utility-line { font-size: 12px; line-height: 1.5; color: rgba(0, 0, 0, 0.65); }
+.cell-empty { color: rgba(0, 0, 0, 0.45); }
 .u-mode {
   display: inline-block;
-  font-size: 11px;
-  color: #1668dc;
-  background: #e8f2ff;
-  border-radius: 4px;
-  padding: 0 5px;
+  font-size: 12px;
+  color: #0958d9;
+  background: #e6f4ff;
+  border-radius: 2px;
+  padding: 0 4px;
   margin-left: 4px;
 }
 .due-new {
@@ -289,11 +310,12 @@ onMounted(async () => {
   color: rgba(0, 0, 0, 0.88);
 }
 .due-range {
-  font-size: 11px;
-  color: #8c8c8c;
-  margin-top: 2px;
-  line-height: 16px;
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.45);
+  margin-top: 4px;
+  line-height: 1.5;
 }
+.detail-alert { margin-top: 16px; }
 .kv {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -19,13 +19,7 @@
       />
     </van-cell-group>
 
-    <div class="stat-row">
-      <div class="stat"><b>{{ list.length }}</b><span>总房源</span></div>
-      <div class="stat"><b class="c-empty">{{ countBy('empty') }}</b><span>空置</span></div>
-      <div class="stat"><b class="c-rented">{{ countBy('rented') }}</b><span>已租</span></div>
-      <div class="stat"><b class="c-fix">{{ countBy('maintenance') }}</b><span>维修中</span></div>
-      <div class="stat"><b class="c-clean">{{ countBy('cleaning') }}</b><span>待清扫</span></div>
-    </div>
+    <MobileStatBar :items="statItems" />
 
     <div style="margin: 12px 0">
       <van-button type="primary" block round @click="openCreate">新增房源</van-button>
@@ -47,7 +41,7 @@
         </div>
         <div class="r-sub">{{ storeName(r.storeId) }}</div>
         <div class="r-sub r-dim">{{ r.type || '—' }} · {{ r.area ?? '—' }}㎡ · {{ r.floor ?? '—' }}层</div>
-        <div class="r-rent">¥{{ r.rent ?? 0 }}<span class="r-unit">/月</span></div>
+        <div class="r-rent">¥{{ money(r.rent) }}<span class="r-unit">/月</span></div>
         <div class="r-sub r-resident" v-if="r.resident">在住：{{ r.resident }}</div>
         <div class="r-meter">水 {{ r.waterMeter ?? 0 }} · 电 {{ r.electricityMeter ?? 0 }}</div>
       </div>
@@ -111,6 +105,7 @@ import './vant.css'
 import MobileSelectField from './MobileSelectField.vue'
 import MobileDateField from './MobileDateField.vue'
 import MobileFormSheet from './MobileFormSheet.vue'
+import MobileStatBar from './MobileStatBar.vue'
 import { roomApi, storeApi } from '@/api'
 
 const list = ref([])
@@ -178,6 +173,17 @@ function storeName(id) {
 }
 function countBy(status) {
   return list.value.filter((r) => r.status === status).length
+}
+// 统计数值中性化，与桌面 StatCards 口径一致；金额千分位
+const statItems = computed(() => [
+  { label: '总房源', value: list.value.length },
+  { label: '空置', value: countBy('empty') },
+  { label: '已租', value: countBy('rented') },
+  { label: '维修中', value: countBy('maintenance') },
+  { label: '待清扫', value: countBy('cleaning') }
+])
+function money(n) {
+  return new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(n) || 0)
 }
 
 async function fetch() {
@@ -273,41 +279,6 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.stat-row {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-  margin: 12px 0 4px;
-}
-.stat {
-  background: #fafafa;
-  border-radius: 10px;
-  padding: 10px 4px;
-  text-align: center;
-}
-.stat b {
-  display: block;
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 1.2;
-}
-.stat span {
-  font-size: 11px;
-  color: #8c8c8c;
-}
-.c-empty {
-  color: #1677ff;
-}
-.c-rented {
-  color: #389e0d;
-}
-.c-fix {
-  color: #d46b08;
-}
-.c-clean {
-  color: #faad14;
-}
-
 .grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -316,7 +287,7 @@ onMounted(async () => {
 .room {
   border: 1px solid #f0f0f0;
   border-left-width: 4px;
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 10px;
   background: #fff;
 }
@@ -381,10 +352,11 @@ onMounted(async () => {
   color: #389e0d;
 }
 .r-rent {
-  margin-top: 6px;
+  margin-top: 8px;
   font-size: 15px;
   font-weight: 500;
-  color: #cf1322;
+  color: rgba(0, 0, 0, 0.88);
+  font-variant-numeric: tabular-nums;
 }
 .r-unit {
   font-size: 11px;

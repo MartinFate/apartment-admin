@@ -56,8 +56,14 @@
         <template v-else-if="column.key === 'roomNo'">
           {{ roomNo(record.roomId) }}
         </template>
+        <template v-else-if="column.key === 'idCard'">
+          <span :title="record.idCard ? '完整号码请在详情中查看' : ''">{{ maskIdCard(record.idCard) }}</span>
+        </template>
+        <template v-else-if="column.key === 'deposit' || column.key === 'rent'">
+          <span class="amount-cell">¥{{ money(record[column.dataIndex]) }}</span>
+        </template>
         <template v-else-if="column.key === 'status'">
-          <a-tag :color="record.status === 'active' ? 'green' : 'default'">
+          <a-tag :color="record.status === 'active' ? 'success' : 'default'" class="status-tag">
             {{ record.status === 'active' ? '在住' : '已退租' }}
           </a-tag>
         </template>
@@ -66,13 +72,13 @@
         </template>
         <template v-else-if="column.key === 'attach'">
           <a v-if="hasAttach(record)" @click="openAttachments(record)">查看</a>
-          <span v-else style="color: #bbb">—</span>
+          <span v-else class="cell-empty">—</span>
         </template>
         <template v-else-if="column.key === 'action'">
-          <a-space>
+          <a-space :size="12">
             <a @click="openEdit(record)">编辑</a>
             <a-popconfirm title="确认删除该租户？" @confirm="remove(record)">
-              <a style="color: #ff4d4f">删除</a>
+              <a-button type="text" danger size="small">删除</a-button>
             </a-popconfirm>
           </a-space>
         </template>
@@ -273,7 +279,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { PlusOutlined } from '@ant-design/icons-vue'
@@ -340,8 +346,8 @@ const columns = [
   { title: '身份证号', dataIndex: 'idCard', key: 'idCard', ellipsis: true },
   { title: '所属门店', key: 'storeName' },
   { title: '入住房间', key: 'roomNo', width: 90 },
-  { title: '押金(元)', dataIndex: 'deposit', key: 'deposit', width: 90 },
-  { title: '房租(元)', dataIndex: 'rent', key: 'rent', width: 90 },
+  { title: '押金(元)', dataIndex: 'deposit', key: 'deposit', width: 100, align: 'right' },
+  { title: '房租(元)', dataIndex: 'rent', key: 'rent', width: 100, align: 'right' },
   { title: '入住日期', dataIndex: 'checkInDate', key: 'checkInDate', width: 110 },
   { title: '合同到期', dataIndex: 'contractEnd', key: 'contractEnd', width: 110 },
   { title: '房租到期', dataIndex: 'rentDueDate', key: 'rentDueDate', width: 110 },
@@ -377,9 +383,18 @@ function countBy(status) {
 // 统计随当前筛选联动，口径与移动端一致
 const statItems = computed(() => [
   { label: '总租户', value: list.value.length },
-  { label: '在住', value: countBy('active'), color: '#389e0d' },
-  { label: '已退租', value: countBy('left'), color: '#8c8c8c' }
+  { label: '在住', value: countBy('active') },
+  { label: '已退租', value: countBy('left') }
 ])
+// 身份证列表脱敏：仅留前 6 后 4 位，完整号码在详情弹窗查看
+function maskIdCard(v) {
+  const s = String(v || '')
+  if (s.length <= 10) return s || '—'
+  return `${s.slice(0, 6)}********${s.slice(-4)}`
+}
+function money(n) {
+  return new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(n) || 0)
+}
 
 function onStoreChange() {
   form.roomId = undefined
@@ -626,19 +641,41 @@ async function openAttachments(record) {
   }))
 }
 
+// 从工作台「入住人」点击跳转而来：自动打开该租户详情（同房源列表 ?edit= 约定）
+function tryOpenByQuery() {
+  const id = Number(route.query.edit)
+  if (!id) return
+  const rec = list.value.find((r) => r.id === id)
+  if (rec) openEdit(rec)
+}
+
+watch(
+  () => route.query.edit,
+  () => tryOpenByQuery()
+)
+
 onMounted(async () => {
   const [s, r] = await Promise.all([storeApi.list(), roomApi.list()])
   stores.value = s.list
   allRooms.value = r.list
-  fetch()
+  await fetch()
   // 从工作台「办理新入住」按钮跳转而来：自动弹出新增弹窗
   if (route.query.create === '1') {
     openCreate()
+  } else {
+    tryOpenByQuery()
   }
 })
 </script>
 
 <style scoped>
+.amount-cell {
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+.status-tag { margin: 0; border-radius: 2px; }
+.cell-empty { color: rgba(0, 0, 0, 0.45); }
 .upload-label {
   font-size: 13px;
   color: #555;

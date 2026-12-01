@@ -1,66 +1,84 @@
 <template>
   <div>
     <div class="dash-header">
-      <span class="page-title">工作台</span>
+      <h1 class="page-title">工作台</h1>
       <a-button type="primary" @click="goNewCheckIn">
         <template #icon><PlusOutlined /></template>
         办理新入住
       </a-button>
     </div>
 
-    <a-row :gutter="16">
-      <a-col :xs="24" :sm="12" :md="8" :lg="6" v-for="c in cards" :key="c.key">
-        <a-card :bordered="false" style="margin-bottom: 16px">
-          <a-statistic :title="c.title" :value="summary[c.key] ?? 0" :valueStyle="{ color: c.color }">
-            <template #prefix><component :is="c.icon" /></template>
-          </a-statistic>
-        </a-card>
-      </a-col>
-    </a-row>
+    <div class="todo-grid">
+      <div class="todo-card todo-overdue" @click="filterDue('overdue')">
+        <div class="todo-label">房租已逾期</div>
+        <div class="todo-value">{{ overdueCount }}</div>
+        <div class="todo-hint">需处理 · 点击查看</div>
+      </div>
+      <div class="todo-card todo-soon" @click="filterDue('soon')">
+        <div class="todo-label">7 天内房租到期</div>
+        <div class="todo-value">{{ dueSoonCount }}</div>
+        <div class="todo-hint">需处理 · 点击查看</div>
+      </div>
+    </div>
+    <div class="stat-strip">
+      <span>房源 <b>{{ summary.roomCount ?? 0 }}</b></span>
+      <span>在住 <b>{{ summary.tenantCount ?? 0 }}</b></span>
+      <span>空置 <b>{{ summary.empty ?? 0 }}</b></span>
+      <span>门店 <b>{{ summary.storeCount ?? 0 }}</b></span>
+      <span class="stat-strip-note">点击上方卡片筛选下方明细</span>
+    </div>
 
-    <a-card :title="`当前在住（${rentDueList.length}）`" :bordered="false">
+    <a-card :title="`当前在住（${rentDueList.length}）`" class="panel-card">
       <template #extra>
-        <a-space :size="12" style="color: #8c8c8c; font-size: 12px">
-          <span><a-badge status="error" text="已超期" /></span>
-          <span><a-badge status="success" text="7天内" /></span>
-          <span><a-badge status="default" text="正常" /></span>
-        </a-space>
+        <a-radio-group v-model:value="dueFilter" button-style="solid" size="small">
+          <a-radio-button value="all">全部</a-radio-button>
+          <a-radio-button value="overdue">已逾期</a-radio-button>
+          <a-radio-button value="soon">7 天内</a-radio-button>
+        </a-radio-group>
       </template>
       <a-table
         :columns="dueColumns"
-        :data-source="rentDueList"
+        :data-source="filteredDueList"
         :loading="loading"
-        :pagination="{ pageSize: 8 }"
+        :pagination="{ pageSize: 10, showTotal: (total) => `共 ${total} 条`, showSizeChanger: false }"
         row-key="id"
         size="middle"
+        class="due-table"
         :scroll="{ x: 'max-content' }"
       >
         <template #emptyText>
-          <span style="color: #8c8c8c">暂无在住且已填写房租到期日的租户。</span>
+          <span class="table-empty">暂无符合条件的在住租户。</span>
         </template>
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'roomNo'">
+          <template v-if="column.key === 'name'">
+            <a @click="() => goTenant(record)">{{ record.name }}</a>
+          </template>
+          <template v-else-if="column.key === 'roomNo'">
             <a v-if="record.roomId" @click="() => goRoom(record)">{{ record.roomNo }}</a>
             <span v-else>{{ record.roomNo }}</span>
           </template>
           <template v-else-if="column.key === 'rentDueDate'">
             <a-date-picker
+              v-if="editingDueId === record.id"
               :value="record.rentDueDate"
               value-format="YYYY-MM-DD"
               size="small"
-              style="width: 140px"
+              style="width: 144px"
               @change="(val) => onDueDateChange(record, val)"
             />
+            <span v-else class="due-date-cell" :title="'点击修改到期日'" @click="editingDueId = record.id">
+              {{ record.rentDueDate || '-' }} <EditOutlined class="due-edit-icon" />
+            </span>
           </template>
           <template v-else-if="column.key === 'status'">
-            <a-tag :color="dueInfo(record.rentDueDate).color">
+            <a-tag :color="dueInfo(record.rentDueDate).color" class="status-tag">
               {{ dueInfo(record.rentDueDate).text }}
             </a-tag>
           </template>
           <template v-else-if="column.key === 'action'">
-            <a-space>
+            <a-space :size="12">
               <a @click="() => sendReminder(record)">发提醒</a>
-              <a @click="() => openCollect(record)">房租收缴</a>
+              <a @click="() => openCollect(record)">收款</a>
               <a-popconfirm
                 title="确认办理退房？"
                 description="退房后该房间将置为「待清扫」"
@@ -68,7 +86,7 @@
                 cancel-text="取消"
                 @confirm="() => checkout(record)"
               >
-                <a style="color: #fa8c16">退房</a>
+                <a-button type="text" danger size="small">退房</a-button>
               </a-popconfirm>
             </a-space>
           </template>
@@ -87,7 +105,7 @@
       cancel-text="取消"
       :width="isMobile ? '94vw' : 520"
     >
-      <a-descriptions :column="1" size="small" bordered style="margin-bottom: 16px">
+      <a-descriptions :column="isMobile ? 1 : 2" size="small" bordered class="pay-desc">
         <a-descriptions-item label="租户">{{ payForm.tenantName }}</a-descriptions-item>
         <a-descriptions-item label="所属门店">{{ payForm.storeName }}</a-descriptions-item>
         <a-descriptions-item label="入住房间">{{ payForm.roomNo }}</a-descriptions-item>
@@ -100,7 +118,7 @@
         </a-form-item>
         <a-form-item label="房租延期至（默认按本期到期日 +1 个月）">
           <a-date-picker v-model:value="payForm.newDue" value-format="YYYY-MM-DD" style="width: 100%" />
-          <div v-if="payForm.newDue && payForm.newDue < TODAY" style="margin-top: 6px; color: #d46b08; font-size: 12px; line-height: 1.5">
+          <div v-if="payForm.newDue && payForm.newDue < TODAY" class="form-warning">
             本期已逾期超过一个月，顺延后仍是过去日期，请按实际补缴期数手动调整。
           </div>
         </a-form-item>
@@ -108,9 +126,10 @@
           <a-date-picker v-model:value="payForm.paidAt" value-format="YYYY-MM-DD" style="width: 100%" />
         </a-form-item>
 
-        <a-divider orientation="left" plain style="margin: 4px 0 12px">水电费</a-divider>
+        <div class="section-label">水电费</div>
 
         <!-- 水费：独立选择计费方式（不计 / 抄表 / 包月） -->
+        <div class="fee-block">
         <a-form-item label="水费计费方式">
           <a-radio-group v-model:value="payForm.waterMode" button-style="solid">
             <a-radio-button value="">不计水费</a-radio-button>
@@ -138,7 +157,7 @@
             </a-col>
           </a-row>
           <div class="fee-line">
-            用水 {{ waterUsage }} × ¥{{ payForm.waterPrice }} = <b>¥{{ waterFeeCalc }}</b>
+            用水 {{ waterUsage }} × ¥{{ payForm.waterPrice }} = <b>¥{{ money(waterFeeCalc) }}</b>
           </div>
         </template>
         <template v-else-if="payForm.waterMode === 'flat'">
@@ -146,8 +165,10 @@
             <a-input-number v-model:value="payForm.waterFee" :min="0" :precision="2" style="width: 100%" />
           </a-form-item>
         </template>
+        </div>
 
         <!-- 电费：独立选择计费方式（不计 / 抄表 / 包月） -->
+        <div class="fee-block">
         <a-form-item label="电费计费方式">
           <a-radio-group v-model:value="payForm.electricityMode" button-style="solid">
             <a-radio-button value="">不计电费</a-radio-button>
@@ -175,7 +196,7 @@
             </a-col>
           </a-row>
           <div class="fee-line">
-            用电 {{ electricityUsage }} × ¥{{ payForm.electricityPrice }} = <b>¥{{ electricityFeeCalc }}</b>
+            用电 {{ electricityUsage }} × ¥{{ payForm.electricityPrice }} = <b>¥{{ money(electricityFeeCalc) }}</b>
           </div>
         </template>
         <template v-else-if="payForm.electricityMode === 'flat'">
@@ -183,14 +204,16 @@
             <a-input-number v-model:value="payForm.electricityFee" :min="0" :precision="2" style="width: 100%" />
           </a-form-item>
         </template>
+        </div>
 
         <a-form-item label="备注">
           <a-input v-model:value="payForm.remark" placeholder="如：微信转账 / 现金" />
         </a-form-item>
       </a-form>
       <div class="total-line">
-        本次应收合计：<b>¥{{ totalPay }}</b>
-        <span v-if="utilityFee > 0" class="total-sub">（房租 ¥{{ payForm.rentAmount }} + 水电 ¥{{ utilityFee }}）</span>
+        <span class="total-label">本次应收合计</span>
+        <b>¥{{ money(totalPay) }}</b>
+        <span v-if="utilityFee > 0" class="total-sub">房租 ¥{{ money(payForm.rentAmount) }} + 水电 ¥{{ money(utilityFee) }}</span>
       </div>
     </a-modal>
   </div>
@@ -200,16 +223,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import {
-  ShopOutlined,
-  HomeOutlined,
-  UserOutlined,
-  AlertOutlined,
-  CheckCircleOutlined,
-  InboxOutlined,
-  CalendarOutlined,
-  PlusOutlined
-} from '@ant-design/icons-vue'
+import { EditOutlined, PlusOutlined } from '@ant-design/icons-vue'
 import { dashboardApi, tenantApi, reminderApi } from '@/api'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { nextDueDate, localDateStr } from '@/utils/date'
@@ -223,16 +237,25 @@ const router = useRouter()
 const loading = ref(false)
 const summary = ref({})
 const rentDueList = ref([])
+const dueFilter = ref('all')
+const editingDueId = ref(null)
 
-const cards = [
-  { key: 'storeCount', title: '门店数量', icon: ShopOutlined, color: '#1677ff' },
-  { key: 'roomCount', title: '房源总数', icon: HomeOutlined, color: '#52c41a' },
-  { key: 'tenantCount', title: '在住租户', icon: UserOutlined, color: '#722ed1' },
-  { key: 'expiringSoon', title: '7天内合同到期', icon: AlertOutlined, color: '#fa8c16' },
-  { key: 'rentDueSoon', title: '7天内房租到期', icon: CalendarOutlined, color: '#fa541c' },
-  { key: 'rented', title: '已出租', icon: CheckCircleOutlined, color: '#13c2c2' },
-  { key: 'empty', title: '空置房源', icon: InboxOutlined, color: '#eb2f96' }
-]
+// 千分位金额，统一人民币展示（¥ 由模板前置）
+function money(n) {
+  return new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(n) || 0)
+}
+
+const overdueCount = computed(() => rentDueList.value.filter((r) => dueState(r.rentDueDate) === 'overdue').length)
+const dueSoonCount = computed(() => rentDueList.value.filter((r) => dueState(r.rentDueDate) === 'soon').length)
+const filteredDueList = computed(() => {
+  if (dueFilter.value === 'all') return rentDueList.value
+  return rentDueList.value.filter((r) => dueState(r.rentDueDate) === dueFilter.value)
+})
+
+function filterDue(key) {
+  dueFilter.value = key
+  editingDueId.value = null
+}
 
 const dueColumns = [
   { title: '姓名', dataIndex: 'name', key: 'name', width: 90 },
@@ -240,12 +263,12 @@ const dueColumns = [
   { title: '入住房间', dataIndex: 'roomNo', key: 'roomNo', width: 80 },
   { title: '入住日期', dataIndex: 'checkInDate', key: 'checkInDate', width: 110 },
   { title: '房租到期日', key: 'rentDueDate', width: 160 },
-  { title: '月租(元)', dataIndex: 'rent', key: 'rent', width: 90 },
-  { title: '状态', key: 'status', width: 90 },
-  { title: '操作', key: 'action', width: 150 }
+  { title: '月租(元)', dataIndex: 'rent', key: 'rent', width: 100, align: 'right', customRender: ({ text }) => money(text) },
+  { title: '状态', key: 'status', width: 100 },
+  { title: '操作', key: 'action', width: 190 }
 ]
 
-// 状态判定：已超期(红) / 7天内(绿) / 正常(灰)
+// 状态判定：已超期(红) / 7天内(黄-需关注) / 正常(灰)
 function dueState(date) {
   if (!date) return 'none'
   const today = new Date(TODAY)
@@ -256,8 +279,8 @@ function dueState(date) {
 }
 function dueInfo(date) {
   const map = {
-    overdue: { color: 'red', text: '已超期' },
-    soon: { color: 'green', text: '7天内' },
+    overdue: { color: 'error', text: '已超期' },
+    soon: { color: 'warning', text: '7天内' },
     normal: { color: 'default', text: '正常' }
   }
   return map[dueState(date)] || { color: 'default', text: '-' }
@@ -272,9 +295,15 @@ function goRoom(record) {
   router.push({ path: '/room', query: { edit: record.roomId } })
 }
 
+// 点击入住人：跳到租户管理并自动打开该租户详情
+function goTenant(record) {
+  router.push({ path: '/tenant', query: { edit: record.id } })
+}
+
 // 交完房租后，直接在本列改到期日
 async function onDueDateChange(record, val) {
-  if (!val) return
+  editingDueId.value = null
+  if (!val || val === record.rentDueDate) return
   try {
     await tenantApi.update(record.id, { rentDueDate: val })
     message.success(`已将 ${record.name} 的房租到期日改为 ${val}`)
@@ -481,35 +510,136 @@ onMounted(load)
 </script>
 
 <style scoped>
+/* 顶部：标题 20px/600，主按钮唯一 */
 .dash-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 24px;
+}
+.page-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: rgba(0, 0, 0, 0.88);
+}
+
+/* 待办卡：唯一彩色焦点，状态色承载语义 */
+.todo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+.todo-card {
+  border-radius: 8px;
+  padding: 20px 24px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.todo-card:hover {
+  box-shadow: 0 1px 6px -1px rgba(0, 0, 0, 0.08);
+}
+.todo-overdue { background: #fff1f0; border-color: #ffa39e; }
+.todo-soon { background: #fffbe6; border-color: #ffe58f; }
+.todo-label { font-size: 14px; line-height: 1.5; }
+.todo-overdue .todo-label, .todo-overdue .todo-value { color: #cf1322; }
+.todo-soon .todo-label, .todo-soon .todo-value { color: #d48806; }
+.todo-value {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 8px 0 4px;
+}
+.todo-hint { font-size: 12px; color: rgba(0, 0, 0, 0.45); }
+
+/* 次要统计：中性深色，不再各自染色 */
+.stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 24px;
+  padding: 16px 0 24px;
+  border-bottom: 1px solid #f0f0f0;
+  margin-bottom: 16px;
+}
+.stat-strip > span {
+  font-size: 14px;
+  color: rgba(0, 0, 0, 0.65);
+}
+.stat-strip b {
+  font-weight: 600;
+  font-size: 16px;
+  color: rgba(0, 0, 0, 0.88);
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.stat-strip-note { margin-left: auto; font-size: 12px; color: rgba(0, 0, 0, 0.45); }
+
+/* 面板与主表 */
+.panel-card { border: 1px solid #f0f0f0; border-radius: 8px; }
+.due-table :deep(.ant-table-thead > tr > th) { background: #fafafa; font-weight: 500; }
+.due-table :deep(.ant-table-cell) { font-variant-numeric: tabular-nums; }
+.due-date-cell { cursor: pointer; border-bottom: 1px dashed #d9d9d9; }
+.due-edit-icon { margin-left: 4px; color: #bfbfbf; font-size: 12px; }
+.due-date-cell:hover .due-edit-icon { color: #1677ff; }
+.status-tag { margin: 0; border-radius: 2px; }
+.table-empty { color: rgba(0, 0, 0, 0.45); }
+
+/* 收缴弹窗：分区与间距按 8px 栅格 */
+.pay-desc { margin-bottom: 24px; }
+.section-label {
+  font-size: 16px;
+  font-weight: 500;
+  color: rgba(0, 0, 0, 0.88);
+  padding-left: 8px;
+  border-left: 3px solid #1677ff;
+  margin: 8px 0 16px;
+  line-height: 1.5;
+}
+.fee-block {
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  padding: 16px;
   margin-bottom: 16px;
 }
 .fee-line {
-  font-size: 13px;
-  color: #595959;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(0, 0, 0, 0.65);
   background: #fafafa;
   border-radius: 6px;
-  padding: 8px 10px;
-  margin-bottom: 12px;
+  padding: 8px 12px;
+  margin: 8px 0;
 }
-.fee-line b {
-  color: #cf1322;
+.fee-line b { color: rgba(0, 0, 0, 0.88); }
+.form-warning {
+  margin-top: 8px;
+  color: #d48806;
+  font-size: 12px;
+  line-height: 1.5;
 }
 .total-line {
-  font-size: 15px;
-  padding: 10px 12px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px 0 0;
   border-top: 1px solid #f0f0f0;
+  margin-top: 8px;
 }
+.total-label { font-size: 14px; color: rgba(0, 0, 0, 0.65); }
 .total-line b {
-  color: #cf1322;
-  font-size: 18px;
+  color: rgba(0, 0, 0, 0.88);
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-.total-sub {
-  font-size: 12px;
-  color: #8c8c8c;
-  margin-left: 4px;
+.total-sub { font-size: 12px; color: rgba(0, 0, 0, 0.45); }
+
+@media (max-width: 576px) {
+  .todo-grid { grid-template-columns: 1fr; }
+  .stat-strip-note { margin-left: 0; width: 100%; }
 }
 </style>

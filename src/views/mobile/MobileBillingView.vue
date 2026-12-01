@@ -26,13 +26,13 @@
     <div class="sum">
       <div class="sum-main">
         <div class="sum-label">合计金额（{{ list.length }} 笔）</div>
-        <div class="sum-val">¥{{ totalAmount }}</div>
+        <div class="sum-val">¥{{ money(totalAmount) }}</div>
       </div>
       <div class="sum-side">
         <div class="sum-label">按门店小计</div>
         <div v-if="byStore.length">
           <div class="sum-line" v-for="s in byStore" :key="s.store">
-            {{ s.store }}：¥{{ s.amount }}（{{ s.count }}笔）
+            {{ s.store }}：¥{{ money(s.amount) }}（{{ s.count }} 笔）
           </div>
         </div>
         <div v-else class="sum-line sum-dim">—</div>
@@ -45,7 +45,7 @@
       <div class="card" v-for="p in list" :key="p.id">
         <div class="c-head">
           <span class="c-no">{{ p.no }}</span>
-          <span class="c-amt">¥{{ p.amount ?? 0 }}</span>
+          <span class="c-amt">¥{{ money(p.amount) }}</span>
         </div>
         <div class="c-sub">
           {{ p.tenantName || '—' }} · {{ p.storeName || '—' }} {{ p.roomNo || '' }}
@@ -63,11 +63,11 @@
         <div v-if="hasUtility(p)" class="c-util">
           <div>
             <span class="u-tag">{{ modeText(p.waterMode || p.utilityMode) }}</span>
-            水 ¥{{ p.waterFee }}（{{ p.waterUsage }}）
+            水 ¥{{ money(p.waterFee) }}（{{ p.waterUsage }}）
           </div>
           <div>
             <span class="u-tag">{{ modeText(p.electricityMode || p.utilityMode) }}</span>
-            电 ¥{{ p.electricityFee }}（{{ p.electricityUsage }}）
+            电 ¥{{ money(p.electricityFee) }}（{{ p.electricityUsage }}）
           </div>
         </div>
         <div class="c-actions">
@@ -167,6 +167,11 @@ const storeFilterOptions = computed(() => [
   ...stores.value.map((s) => ({ text: s.name, value: s.id }))
 ])
 
+// 千分位金额，与桌面收费账单 / 工作台收款弹窗口径一致
+function money(n) {
+  return new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(n) || 0)
+}
+
 const totalAmount = computed(() => list.value.reduce((s, p) => s + (p.amount || 0), 0))
 
 function hasUtility(p) {
@@ -224,14 +229,14 @@ const removing = ref(false)
 const detailRows = computed(() => {
   const p = detail.value
   if (!p) return []
-  const money = (n) => `¥${n ?? 0}`
+  const yuan = (n) => `¥${money(n)}`
   const rows = [
     ['收款单号', p.no || '—'],
     ['租户', p.tenantName || '—'],
     ['所属门店', p.storeName || '—'],
     ['房间', p.roomNo || '—'],
-    ['收取金额', money(p.amount)],
-    ['其中房租', money(p.rentAmount)],
+    ['收取金额', yuan(p.amount)],
+    ['其中房租', yuan(p.rentAmount)],
     ['收款日期', p.paidAt || '—'],
     ['录入时间', p.createdAt || '—'],
     ['房租到期日', p.rentNewDue || '—'],
@@ -243,8 +248,8 @@ const detailRows = computed(() => {
   ]
   if (hasUtility(p)) {
     rows.push(
-      ['水费', `${money(p.waterFee)} · ${modeText(p.waterMode || p.utilityMode) || '未标注'} · 用量 ${p.waterUsage ?? 0}`],
-      ['电费', `${money(p.electricityFee)} · ${modeText(p.electricityMode || p.utilityMode) || '未标注'} · 用量 ${p.electricityUsage ?? 0}`],
+      ['水费', `${yuan(p.waterFee)} · ${modeText(p.waterMode || p.utilityMode) || '未标注'} · 用量 ${p.waterUsage ?? 0}`],
+      ['电费', `${yuan(p.electricityFee)} · ${modeText(p.electricityMode || p.utilityMode) || '未标注'} · 用量 ${p.electricityUsage ?? 0}`],
       ['水表读数', String(p.waterReading ?? 0)],
       ['电表读数', String(p.electricityReading ?? 0)]
     )
@@ -318,8 +323,9 @@ onMounted(async () => {
 }
 .sum-val {
   font-size: 20px;
-  font-weight: 500;
-  color: #cf1322;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.88);
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
 .sum-line {
@@ -358,8 +364,9 @@ onMounted(async () => {
 }
 .c-amt {
   font-size: 17px;
-  font-weight: 500;
-  color: #cf1322;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.88);
+  font-variant-numeric: tabular-nums;
 }
 .c-sub {
   font-size: 13px;

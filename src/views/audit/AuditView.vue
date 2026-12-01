@@ -23,16 +23,7 @@
       </template>
     </a-alert>
 
-    <a-card size="small" style="margin-bottom: 12px">
-      <a-row :gutter="16">
-        <a-col :xs="12" :sm="6"><a-statistic title="累计日志" :value="meta.stats?.total ?? 0" /></a-col>
-        <a-col :xs="12" :sm="6"><a-statistic title="今日" :value="meta.stats?.today ?? 0" /></a-col>
-        <a-col :xs="12" :sm="6">
-          <a-statistic title="失败操作" :value="meta.stats?.failed ?? 0" :value-style="{ color: '#cf1322' }" />
-        </a-col>
-        <a-col :xs="12" :sm="6"><a-statistic title="操作账号数" :value="meta.stats?.actors ?? 0" /></a-col>
-      </a-row>
-    </a-card>
+    <StatCards :items="statItems" />
 
     <a-card size="small" style="margin-bottom: 12px">
       <a-space wrap>
@@ -86,7 +77,7 @@
         <template v-if="column.key === 'module'">{{ record.moduleLabel }}</template>
         <template v-else-if="column.key === 'action'"><a-tag>{{ record.actionLabel }}</a-tag></template>
         <template v-else-if="column.key === 'status'">
-          <a-tag :color="record.status === 'fail' ? 'red' : 'green'">
+          <a-tag :color="record.status === 'fail' ? 'error' : 'success'" class="status-tag">
             {{ record.status === 'fail' ? '失败' : '成功' }}
           </a-tag>
         </template>
@@ -136,6 +127,7 @@ import { message } from 'ant-design-vue'
 import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import { auditApi } from '@/api'
 import { useIsMobile } from '@/composables/useIsMobile'
+import StatCards from '@/components/StatCards.vue'
 
 const { isMobile } = useIsMobile()
 
@@ -160,6 +152,12 @@ const pagination = reactive({
 
 const moduleOptions = computed(() => meta.value.modules || [])
 const actionOptions = computed(() => meta.value.actions || [])
+const statItems = computed(() => [
+  { label: '累计日志', value: meta.value.stats?.total ?? 0 },
+  { label: '今日', value: meta.value.stats?.today ?? 0 },
+  { label: '失败操作', value: meta.value.stats?.failed ?? 0 },
+  { label: '操作账号数', value: meta.value.stats?.actors ?? 0 }
+])
 const statusOptions = [
   { value: 'success', label: '成功' },
   { value: 'fail', label: '失败' }
@@ -271,6 +269,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.status-tag { margin: 0; border-radius: 2px; }
 .page-toolbar {
   display: flex;
   align-items: center;

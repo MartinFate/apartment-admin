@@ -1,25 +1,35 @@
 <template>
   <div>
-    <div class="stat-grid">
-      <div class="stat" v-for="c in cards" :key="c.key">
-        <div class="stat-val" :style="{ color: c.color }">{{ summary[c.key] ?? 0 }}</div>
-        <div class="stat-label">{{ c.title }}</div>
+    <div class="todo-grid">
+      <div class="todo-card todo-overdue" @click="filterDue('overdue')">
+        <div class="todo-label">房租已逾期</div>
+        <div class="todo-value">{{ overdueCount }}</div>
       </div>
+      <div class="todo-card todo-soon" @click="filterDue('soon')">
+        <div class="todo-label">7 天内房租到期</div>
+        <div class="todo-value">{{ dueSoonCount }}</div>
+      </div>
+    </div>
+    <div class="stat-strip">
+      <span>房源 <b>{{ summary.roomCount ?? 0 }}</b></span>
+      <span>在住 <b>{{ summary.tenantCount ?? 0 }}</b></span>
+      <span>空置 <b>{{ summary.empty ?? 0 }}</b></span>
     </div>
 
     <van-button type="primary" block round @click="goNewCheckIn">办理新入住</van-button>
 
     <div class="sec">
       <span class="sec-title">当前在住</span>
-      <span class="sec-count">（{{ rentDueList.length }}）</span>
+      <span class="sec-count">（{{ filteredList.length }}）</span>
+      <a v-if="dueFilter !== 'all'" class="sec-clear" @click="dueFilter = 'all'">清除筛选</a>
     </div>
 
-    <van-empty v-if="!rentDueList.length" description="暂无在住且已填写房租到期日的租户" />
+    <van-empty v-if="!filteredList.length" :description="dueFilter === 'all' ? '暂无在住且已填写房租到期日的租户' : '当前筛选下无匹配租户'" />
 
     <div v-else class="list">
-      <div class="card" v-for="r in rentDueList" :key="r.id">
+      <div class="card" v-for="r in filteredList" :key="r.id">
         <div class="c-head">
-          <span class="c-name">{{ r.name }}</span>
+          <span class="c-name" @click="goTenant(r)">{{ r.name }}</span>
           <span class="c-tag" :class="dueState(r.rentDueDate)">{{ dueText(r.rentDueDate) }}</span>
         </div>
         <div class="c-sub">
@@ -169,15 +179,17 @@ const rentDueList = ref([])
 
 const TODAY = localDateStr()
 
-const cards = [
-  { key: 'storeCount', title: '门店数量', color: '#1677ff' },
-  { key: 'roomCount', title: '房源总数', color: '#52c41a' },
-  { key: 'tenantCount', title: '在住租户', color: '#722ed1' },
-  { key: 'expiringSoon', title: '7天内合同到期', color: '#fa8c16' },
-  { key: 'rentDueSoon', title: '7天内房租到期', color: '#fa541c' },
-  { key: 'rented', title: '已出租', color: '#13c2c2' },
-  { key: 'empty', title: '空置房源', color: '#eb2f96' }
-]
+const dueFilter = ref('all')
+const overdueCount = computed(() => rentDueList.value.filter((r) => dueState(r.rentDueDate) === 'overdue').length)
+const dueSoonCount = computed(() => rentDueList.value.filter((r) => dueState(r.rentDueDate) === 'soon').length)
+const filteredList = computed(() =>
+  dueFilter.value === 'all'
+    ? rentDueList.value
+    : rentDueList.value.filter((r) => dueState(r.rentDueDate) === dueFilter.value)
+)
+function filterDue(key) {
+  dueFilter.value = dueFilter.value === key ? 'all' : key
+}
 
 function dueState(date) {
   if (!date) return 'none'
@@ -198,6 +210,11 @@ function goNewCheckIn() {
 // 点击房号：跳到房源管理并自动打开该房间编辑
 function goRoom(record) {
   router.push({ path: '/room', query: { edit: record.roomId } })
+}
+
+// 点击入住人：跳到租户管理并自动打开该租户详情
+function goTenant(record) {
+  router.push({ path: '/tenant', query: { edit: record.id } })
 }
 
 // 发提醒防连点：按钮 loading 期间禁用；后端另有 60 秒同内容去重兜底
@@ -424,28 +441,46 @@ onMounted(load)
 </script>
 
 <style scoped>
-.stat-grid {
+/* 待办卡：唯一彩色焦点，与桌面工作台一致 */
+.todo-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
-.stat {
-  background: #fafafa;
-  border-radius: 10px;
-  padding: 12px;
-  text-align: center;
+.todo-card {
+  border-radius: 8px;
+  padding: 12px 16px;
+  border: 1px solid transparent;
 }
-.stat-val {
-  font-size: 22px;
-  font-weight: 500;
-  line-height: 1.2;
-}
-.stat-label {
-  font-size: 12px;
-  color: #8c8c8c;
+.todo-overdue { background: #fff1f0; border-color: #ffa39e; }
+.todo-soon { background: #fffbe6; border-color: #ffe58f; }
+.todo-label { font-size: 12px; line-height: 1.5; }
+.todo-overdue .todo-label, .todo-overdue .todo-value { color: #cf1322; }
+.todo-soon .todo-label, .todo-soon .todo-value { color: #d48806; }
+.todo-value {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.3;
   margin-top: 4px;
+  font-variant-numeric: tabular-nums;
 }
+/* 次要统计：中性 */
+.stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 0 16px;
+}
+.stat-strip span { font-size: 12px; color: rgba(0, 0, 0, 0.65); }
+.stat-strip b {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.88);
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.sec-clear { margin-left: auto; font-size: 12px; color: #1677ff; }
 .sec {
   display: flex;
   align-items: baseline;
@@ -478,6 +513,8 @@ onMounted(load)
 .c-name {
   font-size: 15px;
   font-weight: 500;
+  cursor: pointer;
+  color: #1677ff;
 }
 .c-tag {
   font-size: 12px;

@@ -36,7 +36,7 @@
           </span>
         </div>
         <div class="c-sub">{{ storeName(t.storeId) }} · {{ roomNo(t.roomId) }}</div>
-        <div class="c-sub">押金 ¥{{ t.deposit ?? 0 }} · 月租 ¥{{ t.rent ?? 0 }}</div>
+        <div class="c-sub">押金 ¥{{ money(t.deposit) }} · 月租 ¥{{ money(t.rent) }}</div>
         <div class="c-sub c-dim">
           入住 {{ t.checkInDate || '—' }} · 房租到期 {{ t.rentDueDate || '—' }}
         </div>
@@ -83,7 +83,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 // 显式按需引入 Vant 组件 + 各自 CSS
 import {
@@ -145,9 +145,12 @@ function countBy(status) {
 // 统计随当前筛选联动，口径与桌面「租户管理」StatCards 一致
 const statItems = computed(() => [
   { label: '总租户', value: list.value.length },
-  { label: '在住', value: countBy('active'), color: '#389e0d' },
-  { label: '已退租', value: countBy('left'), color: '#8c8c8c' }
+  { label: '在住', value: countBy('active') },
+  { label: '已退租', value: countBy('left') }
 ])
+function money(n) {
+  return new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(n) || 0)
+}
 
 async function fetch() {
   const params = {}
@@ -225,6 +228,19 @@ async function preview(url) {
   if (src) showImagePreview([src])
 }
 
+// 从工作台「入住人」点击跳转而来：自动打开该租户详情
+function tryOpenByQuery() {
+  const id = Number(route.query.edit)
+  if (!id) return
+  const rec = list.value.find((r) => r.id === id)
+  if (rec) openEdit(rec)
+}
+
+watch(
+  () => route.query.edit,
+  () => tryOpenByQuery()
+)
+
 onMounted(async () => {
   const [s, r] = await Promise.all([storeApi.list(), roomApi.list()])
   stores.value = s.list || []
@@ -232,6 +248,8 @@ onMounted(async () => {
   await fetch()
   if (route.query.create === '1') {
     openCreate()
+  } else {
+    tryOpenByQuery()
   }
 })
 </script>

@@ -1,8 +1,9 @@
 <template>
-  <!-- 移动端统计条：口径与桌面 StatCards 一致，均随当前筛选条件联动 -->
-  <div class="stat-row" :style="{ gridTemplateColumns: `repeat(${items.length || 1}, 1fr)` }">
+  <!-- 移动端统计条：口径与桌面 StatCards 一致，均随当前筛选条件联动。
+       v1.7 起数值统一为中性深色，颜色只承载语义，不再默认染蓝。 -->
+  <div class="stat-row" :style="{ gridTemplateColumns: `repeat(${items.length || 1}, minmax(0, 1fr))` }">
     <div class="stat" v-for="it in items" :key="it.label">
-      <b :style="{ color: it.color || '#1677ff' }">{{ it.value ?? 0 }}</b>
+      <b :class="{ 'stat-danger': it.tone === 'danger', 'stat-warning': it.tone === 'warning' }">{{ it.value ?? 0 }}</b>
       <span>{{ it.label }}</span>
     </div>
   </div>
@@ -22,7 +23,7 @@ defineProps({
 }
 .stat {
   background: #fafafa;
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 10px 4px;
   text-align: center;
 }
@@ -30,10 +31,14 @@ defineProps({
   display: block;
   font-size: 18px;
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1.4;
+  color: rgba(0, 0, 0, 0.88);
+  font-variant-numeric: tabular-nums;
 }
+.stat b.stat-danger { color: #cf1322; }
+.stat b.stat-warning { color: #d48806; }
 .stat span {
-  font-size: 11px;
-  color: #8c8c8c;
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.65);
 }
 </style>
