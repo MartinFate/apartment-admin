@@ -1,6 +1,6 @@
 # 公寓管理系统（apartment-admin）
 
-功能基线见 `docs/PRD.md`（**v1.3**）。技术栈：Vue 3 + Vite + Ant Design Vue 4（桌面）/ Vant 4（移动）+ Pinia + Vue Router 4；同一 URL 按屏宽自动分叉渲染。所有数据走 `/api` 真实后端（Node + Express + better-sqlite3 + JWT），**无 mock**。
+功能基线见 `docs/PRD.md`（**v1.8**）。技术栈：Vue 3 + Vite + Ant Design Vue 4（桌面）/ Vant 4（移动）+ Pinia + Vue Router 4；同一 URL 按屏宽自动分叉渲染。所有数据走 `/api` 真实后端（Node + Express + better-sqlite3 + JWT），**无 mock**。
 
 > **公开仓库说明**：文档里的内网 IP 与容器编号均为示例值，请按实际环境配置。`server/data/`（数据库）、`server/uploads/`（身份证 / 合同附件）、`server/.env`（密钥与 Webhook）、`deploy/.env.local`（目标主机）均已被 `.gitignore` 排除，**切勿提交**。
 
@@ -154,5 +154,15 @@ node server/test/storeScope.unit.test.mjs        # 21 项（作用域解析/越�
 npm run build                                   # 离线构建
 # 容器内：node scripts/wecom-bot-check.mjs      # 真实数据库渲染群内答案
 ```
+
+**部署后清理旧 chunk**：`deploy.sh` 刻意不用 `--delete`，每次部署会留下上一版 hash 文件。用下面的脚本清理不再被引用的文件（默认 dry-run，确认清单后加 `--apply`）：
+
+```bash
+node scripts/clean-stale-chunks.mjs                                  # 本地预览
+node scripts/clean-stale-chunks.mjs --dir /opt/apartment-admin/dist          # 容器内预览
+node scripts/clean-stale-chunks.mjs --dir /opt/apartment-admin/dist --apply  # 确认后删除
+```
+
+脚本从 `dist/index.html` 递归解析可达的 JS/CSS，只删 `dist/assets` 下不可达的普通文件；入口缺失或可达文件少于 3 个时中止，不会碰 `index.html`。
 
 > WorkBuddy 沙箱无 `better-sqlite3` 原生模块且无外网，无法启动后端做端到端联调；依赖安装与真实落库 / 权限 / CSV 下载 / 企微真实发送验证请在本机或目标容器完成，复核清单见 docs/PRD.md §10。
