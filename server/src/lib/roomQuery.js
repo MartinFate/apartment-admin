@@ -179,15 +179,17 @@ function truncate(content) {
     out.push(line)
     size += bytes
   }
-  return `${out.join('\n')}\n> …内容已截断`
+  return `${out.join('\n')}\n- …内容已截断`
 }
 
 // 每条房间行只暴露：位置、姓名（可关）、到期日。月租一律不输出。
+// 企业微信基础版 markdown 在移动端会把连续的 `>` 引用行合并成一段，导致明细粘连；
+// 用无序列表 `- ` 作为行前缀是移动端唯一可靠的强制换行方式（见 §3.10）。
 function roomLine(r, cfg, withDue = false) {
   const parts = [place(r)]
   if (cfg.showName && r.resident) parts.push(r.resident)
   if (withDue && r.due) parts.push(`\`${r.due.slice(5)}\` 到期`)
-  return `> ${parts.join(' · ')}`
+  return `- ${parts.join(' · ')}`
 }
 
 // 在住明细：房号 · 入住人 · 入住时间 · 到期时间（房租不出现在任何输出里）。
@@ -196,7 +198,7 @@ function rentedLine(r, cfg) {
   if (cfg.showName) parts.push(r.resident || '未知')
   parts.push(`入住 ${r.checkIn || '未记录'}`)
   parts.push(`到期 ${r.due || '未设置'}`)
-  return `> ${parts.join(' · ')}`
+  return `- ${parts.join(' · ')}`
 }
 
 // 空房按门店分组，只列房号，不逐条铺开：> 【古城公寓：101，102；阳光公寓：A-203】
@@ -207,7 +209,7 @@ function emptyByStore(rows) {
     if (!grouped.has(store)) grouped.set(store, [])
     grouped.get(store).push(r.no)
   }
-  if (!grouped.size) return '> 暂无空房'
+  if (!grouped.size) return '- 暂无空房'
   // 同一门店房号过多时按 40 间切片，再把多个门店拼到一行（控制单行字节数）。
   const parts = []
   for (const [store, nos] of grouped) {
@@ -219,31 +221,31 @@ function emptyByStore(rows) {
   let buf = ''
   for (const part of parts) {
     if (buf && Buffer.byteLength(`${buf}；${part}`, 'utf8') > 1200) {
-      out.push(`> 【${buf}】`)
+      out.push(`- 【${buf}】`)
       buf = part
     } else {
       buf = buf ? `${buf}；${part}` : part
     }
   }
-  if (buf) out.push(`> 【${buf}】`)
+  if (buf) out.push(`- 【${buf}】`)
   return out.join('\n')
 }
 
 function appendSection(lines, title, rows, cfg, withDue = false, emptyText = '无') {
   lines.push(`**${title}：${rows.length} 间**`)
-  if (!rows.length) lines.push(`> ${emptyText}`)
+  if (!rows.length) lines.push(`- ${emptyText}`)
   else {
     rows.slice(0, MAX_LIST).forEach((r) => lines.push(roomLine(r, cfg, withDue)))
-    if (rows.length > MAX_LIST) lines.push(`> …另有 ${rows.length - MAX_LIST} 间`)
+    if (rows.length > MAX_LIST) lines.push(`- …另有 ${rows.length - MAX_LIST} 间`)
   }
   lines.push('')
 }
 
 function pushRentedLines(lines, rows, cfg) {
-  if (!rows.length) lines.push('> 无')
+  if (!rows.length) lines.push('- 无')
   else {
     rows.slice(0, MAX_LIST).forEach((r) => lines.push(rentedLine(r, cfg)))
-    if (rows.length > MAX_LIST) lines.push(`> …另有 ${rows.length - MAX_LIST} 间`)
+    if (rows.length > MAX_LIST) lines.push(`- …另有 ${rows.length - MAX_LIST} 间`)
   }
 }
 
@@ -262,14 +264,14 @@ function appendEmpty(lines, rows) {
 export function buildHelp() {
   return [
     '**公寓房态助手 · 可用命令**',
-    '> `房态` 总览（在住明细 / 空房房号 / 待清扫 / 到期）',
-    '> `在住` 当前在住明细（房号 / 入住人 / 入住时间 / 到期时间）',
-    '> `空房` 按门店列出空房房号',
-    '> `待清扫` 列出待清扫房间',
-    '> `到期` 7 天内到期与已逾期',
-    '> `604` 直接查某个房间（支持 A-203 这类房号）',
-    '> `帮助` 显示本说明',
-    '> 仅支持查询，不提供任何修改操作'
+    '- `房态` 总览（在住明细 / 空房房号 / 待清扫 / 到期）',
+    '- `在住` 当前在住明细（房号 / 入住人 / 入住时间 / 到期时间）',
+    '- `空房` 按门店列出空房房号',
+    '- `待清扫` 列出待清扫房间',
+    '- `到期` 7 天内到期与已逾期',
+    '- `604` 直接查某个房间（支持 A-203 这类房号）',
+    '- `帮助` 显示本说明',
+    '- 仅支持查询，不提供任何修改操作'
   ].join('\n')
 }
 
@@ -278,7 +280,7 @@ function buildRoomDetail(cmd, snap, cfg) {
   let hits = snap.rooms.filter((r) => r.no.toLowerCase() === key)
   if (!hits.length) hits = snap.rooms.filter((r) => r.no.toLowerCase().includes(key))
   if (!hits.length) {
-    return `**未找到房号 ${cmd.arg}**\n> 发 \`房态\` 查看全部，或发 \`帮助\` 看命令清单`
+    return `**未找到房号 ${cmd.arg}**\n\n- 发 \`房态\` 查看全部，或发 \`帮助\` 看命令清单`
   }
   const lines = []
   for (const r of hits.slice(0, 5)) {
@@ -286,15 +288,15 @@ function buildRoomDetail(cmd, snap, cfg) {
     const bits = []
     bits.push(`状态 ${r.label}`)
     if (cfg.showName) bits.push(`在住 ${r.resident || '无'}`)
-    lines.push(`> ${bits.join(' · ')}`)
-    if (r.status === 'rented') lines.push(`> 入住 ${r.checkIn || '未记录'}`)
-    lines.push(`> 房租到期 ${r.due || '未设置'}`)
+    lines.push(`- ${bits.join(' · ')}`)
+    if (r.status === 'rented') lines.push(`- 入住 ${r.checkIn || '未记录'}`)
+    lines.push(`- 房租到期 ${r.due || '未设置'}`)
     if (cfg.showMeter) {
-      lines.push(`> 水表 ${r.water} / 电表 ${r.electric} · 上次抄表 ${r.meterDate || '未记录'}`)
+      lines.push(`- 水表 ${r.water} / 电表 ${r.electric} · 上次抄表 ${r.meterDate || '未记录'}`)
     }
     lines.push('')
   }
-  if (hits.length > 5) lines.push(`> …另有 ${hits.length - 5} 间同名房号`)
+  if (hits.length > 5) lines.push(`- …另有 ${hits.length - 5} 间同名房号`)
   return lines.join('\n').trim()
 }
 
@@ -306,7 +308,7 @@ export function buildAnswer(cmd, snap, cfg = getBotConfig()) {
       const c = snap.counts
       const lines = [
         `**房态总览** · ${snap.today}`,
-        `> 共 ${snap.total} 间 · 在住 ${c.rented} · 空房 ${c.empty} · 待清扫 ${c.cleaning} · 维修 ${c.maintenance}`,
+        `- 共 ${snap.total} 间 · 在住 ${c.rented} · 空房 ${c.empty} · 待清扫 ${c.cleaning} · 维修 ${c.maintenance}`,
         ''
       ]
       appendRented(lines, snap.rentedRooms, cfg)

@@ -147,7 +147,7 @@ node --check server/src/lib/wecomBot.js          # 或遍历 server/src 全量
 node server/test/audit.unit.test.mjs             # 40 项（审计采集/脱敏/CSV 防注入）
 node server/test/wecom.unit.test.mjs             # 69 项（配置/URL 白名单/日期/汇总/事件/幂等）
 node server/test/date.unit.test.mjs              # 21 项（到期日锚点与月末夹取）
-node server/test/roomQuery.unit.test.mjs         # 123 项（命令/白名单/快照/脱敏/去重/限流）
+node server/test/roomQuery.unit.test.mjs         # 126 项（命令/白名单/快照/脱敏/去重/限流/移动端换行前缀）
 node server/test/rbac.unit.test.mjs              # 20 项（查库校验/禁用与降级即时失效/角色白名单/作用域）
 node server/test/sqlshape.unit.test.mjs          # 5 项（SQL 列数/占位符/参数一致性，防参数错位）
 node server/test/storeScope.unit.test.mjs        # 21 项（作用域解析/越权拦截/查询过滤/未绑定 fail-closed）

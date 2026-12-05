@@ -143,6 +143,11 @@ ok('在住命令含入住时间与到期时间',
   rentedReply.includes('入住 2026-10-18') && rentedReply.includes('到期 2026-11-20'))
 ok('在住命令不含房租', !rentedReply.includes('¥'))
 ok('在住命令不含空房', !rentedReply.includes('A-203'))
+// 企微移动端会把连续 `>` 引用行合并成一段；每条明细必须用 `- ` 列表前缀且独占一行
+const detailLines = rentedReply.split('\n').filter((l) => l.includes('入住 ') && l.includes('到期 '))
+ok('在住明细每条独占一行', detailLines.length === 2)
+ok('在住明细用列表前缀（移动端强制换行）', detailLines.every((l) => l.startsWith('- ')))
+ok('无残留引用块前缀', !rentedReply.split('\n').some((l) => l.startsWith('> ')))
 const emptyReply = handleQuery({ text: '空房', database: fakeDb(), today: TODAY, cfg: cAll }).reply
 ok('空房命令含空房数', emptyReply.includes('空房：2 间'))
 ok('空房命令按门店分组', emptyReply.includes('阳光公寓：A-203') && emptyReply.includes('古城公寓：B-105'))
