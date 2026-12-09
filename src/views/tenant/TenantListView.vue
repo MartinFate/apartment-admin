@@ -197,6 +197,52 @@
           </a-col>
         </a-row>
 
+        <a-divider orientation="left" style="margin: 4px 0 12px">入住水电底数</a-divider>
+        <a-alert
+          type="info"
+          show-icon
+          :message="meterHint"
+          style="margin-bottom: 16px"
+        />
+        <a-row :gutter="16">
+          <a-col :xs="24" :sm="12">
+            <a-form-item name="waterReading" label="入住水表读数">
+              <a-input-number
+                v-model:value="form.waterReading"
+                :min="0"
+                :precision="1"
+                :disabled="editingId !== null || !form.roomId"
+                style="width: 100%"
+                placeholder="选房后自动带出"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12">
+            <a-form-item name="electricityReading" label="入住电表读数">
+              <a-input-number
+                v-model:value="form.electricityReading"
+                :min="0"
+                :precision="1"
+                :disabled="editingId !== null || !form.roomId"
+                style="width: 100%"
+                placeholder="选房后自动带出"
+              />
+            </a-form-item>
+          </a-col>
+        </a-row>
+
+        <template v-if="editingId === null">
+          <a-form-item name="firstPaymentRemark" label="首期账单备注" extra="保存入住后用于自动生成的首期房租收款记录，可修改或清空。">
+            <a-textarea
+              v-model:value="form.firstPaymentRemark"
+              :rows="2"
+              :maxlength="100"
+              show-count
+              placeholder="如：入住首期房租（微信转账）"
+            />
+          </a-form-item>
+        </template>
+
         <a-divider orientation="left" style="margin: 4px 0 12px">附件上传</a-divider>
         <a-row :gutter="16">
           <a-col :span="8">
@@ -330,8 +376,13 @@ const form = reactive({
   rentDueDate: '',
   deposit: 0,
   rent: 0,
+  waterReading: 0,
+  electricityReading: 0,
+  firstPaymentRemark: '入住首期房租',
   attachments: { idCardFront: null, idCardBack: null, contracts: [] }
 })
+
+const meterHint = ref('选择房间后自动带出房源最近水电读数，可按实际入住底数修改。')
 
 const rules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
@@ -400,13 +451,16 @@ function onStoreChange() {
   form.roomId = undefined
 }
 
-// 选房后自动带出该房间的预设押金 / 房租（仅新增时带出，可手动修改）
+// 选房后自动带出房间预设费用与最近水电读数（仅新增时带出，均可手动修改）
 function onRoomChange(roomId) {
   if (editingId.value !== null || !roomId) return
   const r = allRooms.value.find((x) => x.id === roomId)
   if (r) {
     form.deposit = r.deposit ?? 0
     form.rent = r.rent ?? 0
+    form.waterReading = r.waterMeter ?? 0
+    form.electricityReading = r.electricityMeter ?? 0
+    meterHint.value = `房源最近读数：水 ${r.waterMeter ?? 0}、电 ${r.electricityMeter ?? 0}；上次抄表 ${r.meterDate || '未记录'}。保存后作为本次入住计费底数。`
   }
 }
 
@@ -440,8 +494,12 @@ function resetForm() {
     rentDueDate: '',
     deposit: 0,
     rent: 0,
+    waterReading: 0,
+    electricityReading: 0,
+    firstPaymentRemark: '入住首期房租',
     attachments: { idCardFront: null, idCardBack: null, contracts: [] }
   })
+  meterHint.value = '选择房间后自动带出房源最近水电读数，可按实际入住底数修改。'
   editingId.value = null
   removedServer.value = []
   origContracts.value = []
@@ -482,6 +540,11 @@ async function openEdit(record) {
   form.attachments.contracts = orig.slice()
   form.deposit = record.deposit || 0
   form.rent = record.rent || 0
+  form.waterReading = record.checkinWaterReading ?? 0
+  form.electricityReading = record.checkinElectricityReading ?? 0
+  meterHint.value = record.checkinMeterDate
+    ? `入住底数快照（${record.checkinMeterDate}），不会被后续收款改写；房源当前读数请到房源管理查看。`
+    : '该历史租户未记录入住底数；房源当前读数请到房源管理查看。'
   modalTitle.value = '编辑租户'
   modalOpen.value = true
 }
@@ -589,7 +652,10 @@ async function submit() {
       contractEnd: form.contractEnd,
       rentDueDate: form.rentDueDate,
       deposit: form.deposit || 0,
-      rent: form.rent || 0
+      rent: form.rent || 0,
+      waterReading: form.waterReading ?? 0,
+      electricityReading: form.electricityReading ?? 0,
+      firstPaymentRemark: form.firstPaymentRemark
     }
     let saved
     if (editingId.value) {

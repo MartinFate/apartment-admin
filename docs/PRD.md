@@ -1,8 +1,8 @@
-# 公寓管理系统 — 需求与功能规格说明书（PRD v1.8 / 已交付基线）
+# 公寓管理系统 — 需求与功能规格说明书（PRD v1.9 / 代码基线）
 
-> 文档状态：**已实现并部署**（对照 2026-12-01 代码基线）  
-> 版本：v1.8  
-> 创建日期：2026-10-22 ｜ 最后更新：2026-12-04  
+> 文档状态：**v1.8 已部署；v1.9 代码与离线验证已完成，待部署复核**（代码基线 2026-12-09）
+> 版本：v1.9
+> 创建日期：2026-10-22 ｜ 最后更新：2026-12-09
 > 文件名保留「草稿」历史命名，但本版内容已按**实际交付代码**重写，作为后续迭代的基线。  
 > 重大口径变更：v0.4 定为「桌面端优先、移动端后续」，因实际以手机操作为主，已改为 **手机端优先 + 桌面端保留**，同一 URL 按屏宽自动分叉。
 
@@ -25,6 +25,7 @@
 | v1.6 | 2026-11-24 | **门店级数据隔离**：新增统一作用域 `storeScope.js`（admin 跨全店、其余角色锁定 `users.store_id`、未绑定门店 fail-closed）；房源/租户/收款/提醒/工作台/门店列表全部按店过滤，所有写操作与附件读取校验归属；`reminders` 补 `store_id` 并回填历史；建号强制绑定有效门店；新增 21 项离线单测；详见 §2 / §3.12 / §9.7 | WorkBuddy |
 | v1.7 | 2026-11-24 | **群内房态查询排版调整**：总览在住改为逐条明细（房号 / 入住人 / 入住时间 / 到期时间），空房按门店分组只列房号，所有输出不再显示房租；新增 `在住` 命令；快照补 `check_in_date`，单测 123 项；详见 §3.10 | WorkBuddy |
 | v1.8 | 2026-12-01 | **桌面 / 移动端 UI 规范统一**：统计卡收敛为中性数字条；工作台改为「待办卡前置 + 中性统计条」，在住人姓名可点开详情、到期日改为点击才编辑；金额统一千分位且不再用红字表达金额本身；状态标签改语义色（warning 替代绿色表示 7 天内）；删除改 danger 幽灵按钮；租户列表身份证脱敏（前 6 后 4）；新增旧 chunk 清理脚本 `scripts/clean-stale-chunks.mjs`（默认 dry-run）；修复企微移动端明细行粘连：明细前缀由 `> ` 改 `- ` 强制换行，单测 126 项；详见 §3.1 / §3.10 / §4 | WorkBuddy |
+| v1.9 | 2026-12-09 | **入住底数与独立水电费**：办理入住自动带出并保存房源历史水/电读数、首期账单备注可改；收费账单新增双端「水电费收缴」入口，房租金额为 0、不改房租到期日；账单显示费用类型；补抄表输入校验、入住底数快照字段与回归单测；详见 §3.4 / §3.5 / §4.1 / §4.6 / §9.8 | WorkBuddy |
 
 ---
 
@@ -34,7 +35,7 @@
 
 面向**长租公寓（按月租住）**的轻量运营管理系统，把门店 → 房源 → 租户 → 收款 → 退房全流程搬到线上，解决信息分散、房态不同步、到期遗忘、对账困难的问题。本期定位为**纯内部运营后台**（管理员 + 运营人员使用），租户仅作为内部档案，不开放自助门户。
 
-### 1.2 范围（以 v1.6 实现为准）
+### 1.2 范围（以 v1.9 实现为准）
 
 - **已实现**：门店、房源、租户（含租期/押金/附件）、收款账单（含水电费）、站内提醒、系统用户、工作台统计、登录鉴权、**操作日志审计**、**企业微信消息推送（出站）**、**企业微信群内只读查房态（入站）**、**模块级 RBAC（用户管理限 admin、财务写限 admin/finance、账号状态实时校验）**、**多步写事务化**、**门店级数据隔离（列表/统计/写操作/附件全链路按店约束）**。
 - **未实现（v0.4 规划项，详见 §8）**：独立合同模块、报修工单模块、周期性账单自动生成与欠缴跟踪、报表导出、数据备份与恢复界面、证件号加密。
@@ -100,6 +101,8 @@
 
 - 两端一致：CRUD、姓名 / 电话 / 证件号 / 门店 / 房间 / 状态 / 入住日 / 合同到期日 / 房租到期日 / 押金 / 月租。
 - 选房间自动带出该房间预设的押金与月租；选入住日自动带出**房租到期日 = 入住日 + 1 个自然月**（月末夹取，见 §6）。
+- **入住水电底数（v1.9）**：选房间后自动带出房源最近水/电表读数与上次抄表日期，可现场修改；保存时落 `tenants.checkin_*` 历史快照并同步为房源当前读数。编辑历史租户时只读展示，后续收款不会改写该快照。
+- **首期账单备注（v1.9）**：新增表单显示可编辑备注，默认「入住首期房租」，可修改或清空；后端不再写死该文案。
 - **附件**：身份证正 / 反面 + 多张合同扫描件；上传前前端压缩（长边 1280 / JPEG 0.75）、落盘服务端、元数据以 JSON 存 `tenants.attachments`。
 - **附件预览**：桌面 `a-image`（点击全屏、缩放 / 旋转）；移动 Vant `showImagePreview`。两端均从 `blob:` URL 加载，读取接口需 JWT（§4.4）。
 - **退房时间**：退房或把状态改为「已退租」时记录北京时间；恢复在住则清空；列表 / 卡片展示。
@@ -109,7 +112,8 @@
 ### 3.5 收费账单（`/billing`）
 
 - 两端一致：按月份 / 门店 / 单号·租户·房号筛选；收款笔数、合计金额、按门店小计。
-- 列表字段：单号、租户、门店、房间、收取金额、**其中水电费**（水 / 电分行，各带计费方式标签：抄表 / 包月）、**房租到期日**（下方保留「起 X → 止 Y」区间）、**收款日期**（完整 `YYYY-MM-DD HH:MM:SS`，北京时间）、备注、**查看详情**。
+- 列表字段：单号、租户、门店、房间、**费用类型（v1.9：房租 / 房租+水电 / 水电费 / 其他，按金额结构推导并兼容历史数据）**、收取金额、**其中水电费**（水 / 电分行，各带计费方式标签：抄表 / 包月）、**房租到期日**（下方保留「起 X → 止 Y」区间）、**收款日期**（完整 `YYYY-MM-DD HH:MM:SS`，北京时间）、备注、**查看详情**。
+- **独立水电费收缴（v1.9）**：两端顶部均有「水电费收缴」入口；选择在住租户后带出上次读数与门店单价，水/电各自选抄表 / 包月 / 不计，实时显示用量算式与合计。生成 `rent_amount=0` 的收款单，**不修改房租到期日**，只推进选了抄表的表读数；见 §4.6。
 - **删除入口收敛（v1.2）**：操作列不再直接放删除，改为「查看详情」→ 详情弹窗展示单号 / 金额 / 房租 / 水电明细 / 起止区间 / 收款与录入时间 → 底部才有删除按钮；弹窗内 `a-alert`（桌面）/ 提示块（移动）说明后果，删除前再二次确认。提醒文案明确「不可撤销、抄表计费的水电表读数不会回退、操作会记入日志」。
 
 ### 3.6 提醒中心（`/reminder`）
@@ -243,10 +247,11 @@ Bot ID / Secret 仅存于 `server/.env`（已排除入库），`deploy.sh` 只�
 ### 4.1 办理入住
 
 1. 工作台「办理新入住」跳转 `/tenant?create=1` 并自动打开新增表单。
-2. 选门店 → 选房间（自动带出押金 / 月租）→ 填入住日（自动算房租到期日）→ 上传证件与合同照片（前端压缩）。
-3. 保存：后端创建租户 → `syncRoomStatus` 把房间置 `rented` → 若月租 > 0，**自动生成「入住首期房租」收款单**：
+2. 选门店 → 选房间（自动带出押金 / 月租、**最近水电读数与抄表日期**）→ 填入住日（自动算房租到期日）→ 按现场情况修改入住底数、填写**首期账单备注**（默认「入住首期房租」，可改或清空）→ 上传证件与合同照片（前端压缩）。
+3. 保存：后端创建租户（含入住底数快照）→ `syncRoomStatus` 把房间置 `rented` → 在同一事务里按入住底数推进房源水电读数与抄表日期 → 若月租 > 0，**自动生成首期房租收款单**：
    - `paid_at` = **实际录入当天**（北京时间，含时分秒），不取历史入住日；
-   - `rent_old_due` = 入住日，`rent_new_due` = 房租到期日（账单据此显示到期日与起止区间）。
+   - `rent_old_due` = 入住日，`rent_new_due` = 房租到期日（账单据此显示到期日与起止区间）；
+   - `remark` = 表单里的首期账单备注。
 4. 结果：房间「已租」、房源页显示当前在住人、账单出现首期收款记录。
 
 > 历史缺陷已修（2026-11-03）：旧逻辑把首期收款时间写成入住日、且未存 `rent_new_due`，导致账单显示 2026-04-03、房租到期日空白。
@@ -293,6 +298,13 @@ Bot ID / Secret 仅存于 `server/.env`（已排除入库），`deploy.sh` 只�
 - 保留策略：`AUDIT_RETENTION_DAYS`（默认 180，0 = 永久）按北京时间每日清理一次，基线记录永久保留，清理动作本身也写日志。日志**不提供删除接口**，避免抹痕。
 - 权限：`/api/audit/*` 挂 `authRequired` + 路由内实时回查 `users.role/status`，仅 `admin` 可查询与导出；菜单对非 admin 隐藏。
 
+### 4.6 独立水电费收缴（v1.9）
+
+1. 桌面/移动「收费账单」→「水电费收缴」→ 选择在住租户；前端加载该租户、房间与门店的最新读数/单价，默认水/电均按抄表，备注默认「水电费」。
+2. 水/电各自可选 `按抄表` / `包月` / `不计`；抄表显示上次读数、本次读数、单价、用量和费用，包月直接填金额，不计则该项不参与账单也不推进表读数。
+3. 提交 `POST /api/payments`：`rentAmount=0`，只写一条收款单并调用 `applyMeterReadings`；**不调用房租收缴接口，因此不修改 `tenants.rent_due_date`**，也不写 `rent_old_due` / `rent_new_due`。
+4. 后端 `validateUtilityInput` 统一校验两端收缴与独立入口：漏填读数、负数、非法计费方式、倒抄读数、包月负费用均返回 400；账单写入与抄表推进仍在同一事务里完成。
+
 ---
 
 ## 5. 实际数据模型
@@ -304,7 +316,7 @@ Bot ID / Secret 仅存于 `server/.env`（已排除入库），`deploy.sh` 只�
 | `users` | id, username, password_hash, name, role, store_id, status, created_at | 系统账号；`status=disabled` 表示禁用 |
 | `stores` | id, code, name, address, manager, phone, status, **water_price, electricity_price**, created_at | 门店；水电单价为计费缺省值 |
 | `rooms` | id, store_id, room_no, floor, area, type, rent, deposit, status, **water_meter, electricity_meter, meter_date**, created_at | 房源；`status` 含 `cleaning` |
-| `tenants` | id, name, phone, id_card, store_id, room_id, check_in_date, contract_end, rent_due_date, deposit, rent, status, **check_out_date**, attachments(JSON), created_at | 租户档案 + 租期；`status=active/left` |
+| `tenants` | id, name, phone, id_card, store_id, room_id, check_in_date, contract_end, rent_due_date, **checkin_water_reading, checkin_electricity_reading, checkin_meter_date**, deposit, rent, status, **check_out_date**, attachments(JSON), created_at | 租户档案 + 租期 + 入住水电底数快照；`status=active/left` |
 | `payments` | id, no, tenant_id, tenant_name, store_id, room_no, amount, paid_at, remark, **rent_amount, utility_mode, water_mode, electricity_mode, rent_old_due, rent_new_due**, water_reading/usage/price/fee, electricity_reading/usage/price/fee, created_at | 收款单；`amount = rent_amount + water_fee + electricity_fee`；`utility_mode` 为兼容旧数据保留 |
 | `reminders` | id, tenant_id, tenant_name, store_name, room_no, type, content, status, created_at | 站内提醒；`status=unread/read` |
 | `audit_logs` | id, ts, actor_id, actor_name, actor_role, action, module, target_id, target_label, method, path, ip, user_agent, status, status_code, detail(JSON), request_id | **只追加**的操作日志；索引建在 `ts` / `(module,target_id)` / `actor_id` / `action` |
@@ -485,6 +497,21 @@ Bot ID / Secret 仅存于 `server/.env`（已排除入库），`deploy.sh` 只�
 
 > 期间发现并修复两处验证暴露的问题：工作台把 `id` 误当门店列导致店长统计为 0；列表把前端 `storeId` 与作用域条件 AND 叠加导致传别店 ID 返回空集。均已改为按表使用正确列 / 非 admin 忽略前端门店参数。
 
+### 9.8 第七轮：入住底数与独立水电费（v1.9，2026-12-09）
+
+用户反馈：办理入住看不到房源历史水电读数，只能再去房源信息里录；没有单独收水电费的入口；首期账单备注被写死且不可改。本轮按「一次录入、后续复用、房租与水电解耦」落地。
+
+| 项 | 变更 |
+| ---- | ---- |
+| 数据层 | `tenants` 增 `checkin_water_reading` / `checkin_electricity_reading` / `checkin_meter_date` 三个幂等迁移字段；保存入住历史底数，避免后续抄表把起算点覆盖掉 |
+| 入住流程 | `POST /tenants` 默认取房源当前读数、允许表单覆盖；同一事务内写租户 / 房态 / 首期账单 / 房源抄表；首期账单 `remark` 取表单 `firstPaymentRemark` |
+| 双端表单 | 桌面 `TenantListView.vue`、移动 `MobileTenantForm.vue` 增「入住水电底数」分区与「首期账单备注」；选房自动带出最近读数与抄表日期，编辑时底数快照只读 |
+| 独立入口 | 桌面/移动收费账单增「水电费收缴」弹窗/弹层，生成 `rent_amount=0` 的水电单，不改房租到期日；账单列表增加费用类型识别 |
+| 校验 | `validateUtilityInput` 统一校验房租收缴与独立水电单：漏填/负数/倒抄/非法方式/包月负费用；兼容旧 `utilityMode` |
+| 单测 | `date.unit.test.mjs` 由 21 增至 32 项（新增 11 项水电断言）；`sqlshape.unit.test.mjs` 由 5 增至 8 项（入住字段/备注/抄表契约）；全量 **316 PASS / 0 FAIL** |
+
+验证：改动后的后端文件 `node --check` 全部通过；前端 `npm run build` 通过（新增/更新 Billing、MobileBilling、Tenant、MobileTenantForm 等 chunk）；7 个离线单测文件全量 316 PASS / 0 FAIL。**本轮未部署**，真实落库、迁移后老租户底数展示、独立水电单不改到期日需在 CT105 部署后按 §10 第 14 项复核。
+
 ---
 
 ## 10. 部署与验证
@@ -506,6 +533,7 @@ Bot ID / Secret 仅存于 `server/.env`（已排除入库），`deploy.sh` 只�
   11. **v1.3 专项**：确认 `push_logs` 表已自动建立、`server/.env` 出现 `WECOM_*` 键；`node scripts/wecom-push.mjs --dry-run` 输出的到期/逾期/待清扫条目与界面一致；填入 Webhook 并重启后 `--test` 能在群里收到消息；做一次收款与改到期日，群里各收到一条且内容不含手机号/证件号；`WECOM_PUSH_EVENTS=0` 后事件不再推送。
   12. **v1.6 专项**：新建非 admin 用户时必须选门店（不选返回 400）；以 A 店账号登录 → 房源/租户/账单/提醒只含本店、工作台门店数为 1；直接调 `GET /api/rooms?storeId=别店` 仍只返回本店；用 A 店账号对 B 店租户收款或读附件 → 403；admin 登录仍可见全部门店。
   13. **v1.8 专项**：桌面/移动工作台均显示「房租已逾期 / 7 天内房租到期」两张待办卡，点击可筛选明细、再点恢复全部；点「当前在住」里的入住人姓名应打开该租户详情；7 天内到期标签为黄色而非绿色；租户列表身份证显示为前 6 后 4 中间星号，详情弹窗仍可见完整号码；金额显示带千分位且不是红字；部署后跑 `clean-stale-chunks.mjs --apply` 后 `dist/assets` 只剩当前可达文件（约 62 个），站点仍正常。
+  14. **v1.9 专项**：老库启动后 `tenants` 三个 `checkin_*` 列自动补齐；办理新入住选房应带出房源历史水/电读数，修改备注与底数后首期账单备注正确、房源读数同步为入住底数；编辑旧租户时底数为空应显示提示且不报错；桌面/移动收费账单「水电费收缴」选租户、输入本次读数后生成费用类型为「水电费」的账单，房租到期日不变、只有所选表读数推进；倒抄读数/漏填读数应被前端与 API 同时拒绝。
 
 ---
 

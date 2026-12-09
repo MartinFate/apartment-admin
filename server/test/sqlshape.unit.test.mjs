@@ -1,4 +1,4 @@
-// SQL 形状离线单测：静态核对改写过的路由里，INSERT 的列数 / VALUES 占位符数 / .run() 实参数量一致。
+// SQL 形状 + 入住契约离线单测：静态核对改写过的路由里，INSERT 的列数 / VALUES 占位符数 / .run() 实参数量一致。
 // 背景：node --check 只查 JS 语法，查不出「23 列写了 22 个 ?」这类 SQL 参数错位；
 // 这类错误只在真实请求触发该分支时才暴露。本测试纯文本解析、零依赖、无需数据库。
 // 运行：node server/test/sqlshape.unit.test.mjs
@@ -59,5 +59,14 @@ for (const f of files) {
   }
 }
 ok('已覆盖全部改写过的 INSERT 语句', insertCount >= 4, `实际扫描到 ${insertCount} 条`)
+
+// 入住改造的静态契约：新增列、备注来源、抄表推进必须同时存在，避免 SQL 形状正确但业务字段漏传。
+const tenantsSrc = fs.readFileSync(new URL('../src/routes/tenants.js', import.meta.url), 'utf8')
+ok('入住事务保存水电底数快照',
+  /checkin_water_reading, checkin_electricity_reading, checkin_meter_date/.test(tenantsSrc))
+ok('首期账单备注来自可编辑表单字段',
+  /firstPaymentRemark,\s*\n\s*rentAmount/.test(tenantsSrc))
+ok('入住保存后推进房源水电表读数',
+  /applyMeterReadings\(\+b\.roomId/.test(tenantsSrc))
 console.log(`\n${pass} PASS / ${fail} FAIL`)
 process.exit(fail ? 1 : 0)

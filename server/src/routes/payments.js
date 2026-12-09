@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import db from '../db.js'
 import { parseRow, todayStr, nowHms, nowLocal } from '../lib/helpers.js'
-import { applyMeterReadings, calcUtility } from '../lib/utility.js'
+import { applyMeterReadings, calcUtility, validateUtilityInput } from '../lib/utility.js'
 import { setAuditDetail } from '../lib/audit.js'
 import { pushEvent } from '../lib/wecom.js'
 import { requireRole } from '../auth.js'
@@ -50,6 +50,11 @@ router.post('/', financeWrite, (req, res) => {
   }
 
   // 房租部分（未单独传 rentAmount 时沿用 amount，兼容旧调用）
+  const utilityError = validateUtilityInput(b, roomId)
+  if (utilityError) return res.status(400).json({ message: utilityError })
+  if ((b.waterMode || b.electricityMode || b.utilityMode) && !tenantRow) {
+    return res.status(400).json({ message: '水电费收款请选择有效租户' })
+  }
   const rentAmount = Number(b.rentAmount ?? b.amount) || 0
   // 水电费明细：水/电各自独立（不计/抄表/包月）
   const u = calcUtility(b, roomId)

@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import db from '../db.js'
 import { syncRoomStatus, parseRow, todayStr, nowHms, nowLocal } from '../lib/helpers.js'
-import { applyMeterReadings, calcUtility } from '../lib/utility.js'
+import { applyMeterReadings, calcUtility, validateUtilityInput } from '../lib/utility.js'
 import { setAuditDetail } from '../lib/audit.js'
 import { pushEvent } from '../lib/wecom.js'
 import { requireRole } from '../auth.js'
@@ -43,9 +43,20 @@ router.post('/', (req, res) => {
   if (!b.storeId) return res.status(400).json({ message: '请选择门店' })
   if (!b.roomId) return res.status(400).json({ message: '请选择入住房间' })
   if (denyIfOutOfScope(req, res, b.storeId)) return
-  const targetRoom = db.prepare('SELECT id, store_id FROM rooms WHERE id=?').get(+b.roomId)
+  const targetRoom = db.prepare('SELECT * FROM rooms WHERE id=?').get(+b.roomId)
   if (!targetRoom) return res.status(400).json({ message: '入住房间不存在' })
   if (targetRoom.store_id !== +b.storeId) return res.status(400).json({ message: '所选房间不属于该门店' })
+  // 入住底数默认沿用房源最近读数，也允许录入实际入住读数（如换表后的新读数）。
+  const readingValue = (value, fallback) => value === undefined || value === null || value === '' ? Number(fallback) || 0 : Number(value)
+  const checkinWaterReading = readingValue(b.waterReading, targetRoom.water_meter)
+  const checkinElectricityReading = readingValue(b.electricityReading, targetRoom.electricity_meter)
+  if (!Number.isFinite(checkinWaterReading) || checkinWaterReading < 0 || !Number.isFinite(checkinElectricityReading) || checkinElectricityReading < 0) {
+    return res.status(400).json({ message: '入住水电表读数须为不小于 0 的数字' })
+  }
+  const checkinMeterDate = b.checkInDate || todayStr()
+  const firstPaymentRemark = b.firstPaymentRemark !== undefined
+    ? String(b.firstPaymentRemark || '').trim()
+    : '入住首期房租'
   if (b.status !== 'left') {
     const occupied = db
       .prepare("SELECT 1 FROM tenants WHERE room_id=? AND status='active' LIMIT 1")
@@ -58,8 +69,9 @@ router.post('/', (req, res) => {
   const checkin = db.transaction(() => {
     const info = db
       .prepare(
-        `INSERT INTO tenants (name, phone, id_card, store_id, room_id, check_in_date, contract_end, rent_due_date, deposit, rent, status, attachments, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        `INSERT INTO tenants (name, phone, id_card, store_id, room_id, check_in_date, contract_end, rent_due_date,
+          checkin_water_reading, checkin_electricity_reading, checkin_meter_date, deposit, rent, status, attachments, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
       )
       .run(
         b.name,
@@ -70,6 +82,9 @@ router.post('/', (req, res) => {
         b.checkInDate || '',
         b.contractEnd || '',
         b.rentDueDate || '',
+        checkinWaterReading,
+        checkinElectricityReading,
+        checkinMeterDate,
         b.deposit ? +b.deposit : 0,
         b.rent ? +b.rent : 0,
         b.status || 'active',
@@ -78,6 +93,15 @@ router.post('/', (req, res) => {
       )
     const newId = info.lastInsertRowid
     syncRoomStatus(b.roomId ? +b.roomId : null)
+    // 入住抄表与租户、房态、首期账单同一事务提交，后续水电费以本次底数为起算点。
+    if ((b.status || 'active') !== 'left') {
+      applyMeterReadings(+b.roomId, {
+        waterMode: 'meter',
+        electricityMode: 'meter',
+        waterReading: checkinWaterReading,
+        electricityReading: checkinElectricityReading
+      }, checkinMeterDate)
+    }
     // 新办理入住：自动生成首期房租收款记录（编辑 PUT 不触发此逻辑）
     let firstPayNo = ''
     if (rentAmount > 0) {
@@ -97,7 +121,7 @@ router.post('/', (req, res) => {
         roomNoOf(b.roomId ? +b.roomId : null),
         rentAmount,
         nowLocal(),
-        '入住首期房租',
+        firstPaymentRemark,
         rentAmount,
         b.checkInDate || '',
         b.rentDueDate || '',
@@ -111,6 +135,10 @@ router.post('/', (req, res) => {
     setAuditDetail(req, {
       firstPaymentNo: firstPayNo,
       firstRentAmount: rentAmount,
+      firstPaymentRemark,
+      checkinWaterReading,
+      checkinElectricityReading,
+      checkinMeterDate,
       tenantName: b.name,
       roomNo: roomNoOf(b.roomId ? +b.roomId : null)
     })
@@ -269,6 +297,8 @@ router.post('/:id/collect', financeWrite, (req, res) => {
   if (!t) return res.status(404).json({ message: '租户不存在' })
   if (denyIfOutOfScope(req, res, t.store_id)) return
   if (!b.newDue) return res.status(400).json({ message: '请选择房租延期日' })
+  const utilityError = validateUtilityInput(b, t.room_id)
+  if (utilityError) return res.status(400).json({ message: utilityError })
 
   const rentAmount = Number(b.rentAmount ?? b.amount) || 0
   const u = calcUtility(b, t.room_id)

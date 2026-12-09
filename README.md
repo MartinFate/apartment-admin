@@ -1,6 +1,6 @@
 # 公寓管理系统（apartment-admin）
 
-功能基线见 `docs/PRD.md`（**v1.8**）。技术栈：Vue 3 + Vite + Ant Design Vue 4（桌面）/ Vant 4（移动）+ Pinia + Vue Router 4；同一 URL 按屏宽自动分叉渲染。所有数据走 `/api` 真实后端（Node + Express + better-sqlite3 + JWT），**无 mock**。
+功能基线见 `docs/PRD.md`（**v1.9**）。技术栈：Vue 3 + Vite + Ant Design Vue 4（桌面）/ Vant 4（移动）+ Pinia + Vue Router 4；同一 URL 按屏宽自动分叉渲染。所有数据走 `/api` 真实后端（Node + Express + better-sqlite3 + JWT），**无 mock**。
 
 > **公开仓库说明**：文档里的内网 IP 与容器编号均为示例值，请按实际环境配置。`server/data/`（数据库）、`server/uploads/`（身份证 / 合同附件）、`server/.env`（密钥与 Webhook）、`deploy/.env.local`（目标主机）均已被 `.gitignore` 排除，**切勿提交**。
 
@@ -123,6 +123,13 @@ node server/test/roomQuery.unit.test.mjs       # 离线单测
 journalctl -u apartment-admin -f | grep wecom-bot
 ```
 
+## 入住底数与独立水电费（v1.9）
+
+- **办理新入住**：选择房间后自动带出房源最近水/电表读数与上次抄表日期，允许按现场实际底数修改；保存时把读数写入租户的 `checkin_water_reading` / `checkin_electricity_reading` / `checkin_meter_date` 历史快照，并同步为房源当前读数。编辑已入住租户时该快照只读展示。
+- **首期账单备注**：新增表单显示「首期账单备注」，默认 `入住首期房租`，可直接修改或清空；生成的首期收款记录使用该备注，不再是后端写死。
+- **独立水电费收缴**：桌面/移动「收费账单」页均有「水电费收缴」入口。选择在住租户后带出上次读数与门店单价，水/电可选抄表、包月或不计；账单房租金额为 0，**不修改房租到期日**，只推进选了抄表的表读数。
+- **一致性校验**：前后端都会拒绝漏填读数、负数、非法计费方式和倒抄读数；收款写账单与推进读数由同一事务提交。账单列表按金额结构显示「房租 / 房租+水电 / 水电费」类型，兼容历史数据。
+
 ## 权限模型（v1.6）
 
 - 每个请求 `authRequired` 都查库校验账号：删除/禁用立即失效旧 token（不必等 7 天），并用库内角色覆盖 JWT 快照，降权/调店即时生效。
@@ -146,10 +153,10 @@ journalctl -u apartment-admin -f | grep wecom-bot
 node --check server/src/lib/wecomBot.js          # 或遍历 server/src 全量
 node server/test/audit.unit.test.mjs             # 40 项（审计采集/脱敏/CSV 防注入）
 node server/test/wecom.unit.test.mjs             # 69 项（配置/URL 白名单/日期/汇总/事件/幂等）
-node server/test/date.unit.test.mjs              # 21 项（到期日锚点与月末夹取）
+node server/test/date.unit.test.mjs              # 32 项（到期日锚点/月末夹取 + 水电计费、校验、读数推进）
 node server/test/roomQuery.unit.test.mjs         # 126 项（命令/白名单/快照/脱敏/去重/限流/移动端换行前缀）
 node server/test/rbac.unit.test.mjs              # 20 项（查库校验/禁用与降级即时失效/角色白名单/作用域）
-node server/test/sqlshape.unit.test.mjs          # 5 项（SQL 列数/占位符/参数一致性，防参数错位）
+node server/test/sqlshape.unit.test.mjs          # 8 项（SQL 参数一致性 + 入住底数/备注/抄表契约）
 node server/test/storeScope.unit.test.mjs        # 21 项（作用域解析/越权拦截/查询过滤/未绑定 fail-closed）
 npm run build                                   # 离线构建
 # 容器内：node scripts/wecom-bot-check.mjs      # 真实数据库渲染群内答案

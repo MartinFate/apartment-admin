@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS tenants (
   check_in_date TEXT DEFAULT '',
   contract_end TEXT DEFAULT '',
   rent_due_date TEXT DEFAULT '',         -- 房租到期 / 下次收缴日（按月付）
+  checkin_water_reading NUMERIC DEFAULT NULL,       -- 入住水表底数（历史快照）
+  checkin_electricity_reading NUMERIC DEFAULT NULL, -- 入住电表底数（历史快照）
+  checkin_meter_date TEXT DEFAULT '',               -- 入住抄表日期
   status TEXT NOT NULL DEFAULT 'active', -- active / left
   attachments TEXT DEFAULT '{}',         -- JSON: {idCardFront, idCardBack, contracts:[{name,url}]}
   created_at TEXT NOT NULL
@@ -170,6 +173,9 @@ CREATE INDEX IF NOT EXISTS idx_push_created ON push_logs(created_at);
   addCol('tenants', 'deposit', 'NUMERIC DEFAULT 0')
   addCol('tenants', 'rent', 'NUMERIC DEFAULT 0')
   addCol('tenants', 'check_out_date', "TEXT DEFAULT ''")
+  addCol('tenants', 'checkin_water_reading', 'NUMERIC DEFAULT NULL')
+  addCol('tenants', 'checkin_electricity_reading', 'NUMERIC DEFAULT NULL')
+  addCol('tenants', 'checkin_meter_date', "TEXT DEFAULT ''")
 
   // 水电表：房间记当前读数，门店记水电单价
   addCol('rooms', 'water_meter', 'NUMERIC DEFAULT 0')

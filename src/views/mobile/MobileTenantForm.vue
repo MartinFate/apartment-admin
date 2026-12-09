@@ -50,6 +50,42 @@
           <van-field v-model="form.rent" type="number" label="房租(元/月)" placeholder="默认取房间预设" />
         </van-cell-group>
 
+        <div class="grp">入住水电底数</div>
+        <div class="meter-tip">{{ meterHint }}</div>
+        <van-cell-group inset>
+          <van-field
+            v-model="form.waterReading"
+            type="number"
+            label="入住水表"
+            placeholder="选房后自动带出"
+            :disabled="!!editingId || !form.roomId"
+          />
+          <van-field
+            v-model="form.electricityReading"
+            type="number"
+            label="入住电表"
+            placeholder="选房后自动带出"
+            :disabled="!!editingId || !form.roomId"
+          />
+        </van-cell-group>
+
+        <template v-if="!editingId">
+          <div class="grp">首期账单备注</div>
+          <van-cell-group inset>
+            <van-field
+              v-model="form.firstPaymentRemark"
+              type="textarea"
+              rows="2"
+              autosize
+              maxlength="100"
+              show-word-limit
+              label="备注"
+              placeholder="可修改或清空"
+            />
+          </van-cell-group>
+          <div class="remark-tip">保存入住后用于自动生成的首期房租收款记录。</div>
+        </template>
+
         <div class="grp">附件（自动压缩后上传）</div>
         <van-cell-group inset>
           <div class="up-grid">
@@ -168,11 +204,15 @@ function emptyForm() {
     contractEnd: '',
     rentDueDate: '',
     deposit: 0,
-    rent: 0
+    rent: 0,
+    waterReading: 0,
+    electricityReading: 0,
+    firstPaymentRemark: '入住首期房租'
   }
 }
 
 const form = reactive(emptyForm())
+const meterHint = ref('选择房间后自动带出房源最近读数，可按实际入住底数修改。')
 const front = ref(null)
 const back = ref(null)
 const contracts = ref([])
@@ -212,6 +252,7 @@ function initForm() {
   contracts.value = []
   origContracts.value = []
   removedServer.value = []
+  meterHint.value = '选择房间后自动带出房源最近读数，可按实际入住底数修改。'
   editingId.value = props.record?.id || null
 
   if (props.record) {
@@ -227,8 +268,13 @@ function initForm() {
       contractEnd: r.contractEnd || '',
       rentDueDate: r.rentDueDate || '',
       deposit: r.deposit || 0,
-      rent: r.rent || 0
+      rent: r.rent || 0,
+      waterReading: r.checkinWaterReading ?? 0,
+      electricityReading: r.checkinElectricityReading ?? 0
     })
+    meterHint.value = r.checkinMeterDate
+      ? `入住底数快照（${r.checkinMeterDate}），后续收款不会改写；当前读数请到房源管理查看。`
+      : '该历史租户未记录入住底数；当前读数请到房源管理查看。'
     const a = r.attachments || {}
     if (a.idCardFront?.url) front.value = { file: null, url: a.idCardFront.url }
     if (a.idCardBack?.url) back.value = { file: null, url: a.idCardBack.url }
@@ -241,13 +287,16 @@ function initForm() {
 function onStoreChange() {
   form.roomId = ''
 }
-// 选房后自动带出该房间预设的押金/房租（仅新增时，可手改）
+// 选房后自动带出房间预设费用与最近水电读数（仅新增时，可手改）
 function onRoomChange(roomId) {
   if (editingId.value || !roomId) return
   const r = (props.rooms || []).find((x) => x.id === roomId)
   if (r) {
     form.deposit = r.deposit ?? 0
     form.rent = r.rent ?? 0
+    form.waterReading = r.waterMeter ?? 0
+    form.electricityReading = r.electricityMeter ?? 0
+    meterHint.value = `房源最近读数：水 ${r.waterMeter ?? 0}、电 ${r.electricityMeter ?? 0}；上次抄表 ${r.meterDate || '未记录'}。保存后作为本次入住计费底数。`
   }
 }
 // 入住日期 -> 房租到期（+1 个月）
@@ -356,7 +405,10 @@ async function submit() {
       contractEnd: form.contractEnd,
       rentDueDate: form.rentDueDate,
       deposit: Number(form.deposit) || 0,
-      rent: Number(form.rent) || 0
+      rent: Number(form.rent) || 0,
+      waterReading: Number(form.waterReading) || 0,
+      electricityReading: Number(form.electricityReading) || 0,
+      firstPaymentRemark: form.firstPaymentRemark
     }
     let saved
     if (editingId.value) {
@@ -398,6 +450,14 @@ function onClose() {
   color: #8c8c8c;
   padding: 14px 16px 6px;
 }
+.meter-tip,
+.remark-tip {
+  margin: 0 24px 8px;
+  color: #646566;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.remark-tip { margin-top: 8px; color: #969799; }
 .footer {
   padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
   background: #fff;

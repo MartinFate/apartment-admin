@@ -23,6 +23,12 @@
       </div>
     </van-cell-group>
 
+    <div style="margin: 12px 16px">
+      <van-button type="primary" block round :loading="utilityLoading" @click="openUtility">
+        水电费收缴
+      </van-button>
+    </div>
+
     <div class="sum">
       <div class="sum-main">
         <div class="sum-label">合计金额（{{ list.length }} 笔）</div>
@@ -39,7 +45,7 @@
       </div>
     </div>
 
-    <van-empty v-if="!list.length" description="暂无收款记录" />
+    <van-empty v-if="!list.length" description="暂无收款记录，可点击上方「水电费收缴」" />
 
     <div v-else class="list">
       <div class="card" v-for="p in list" :key="p.id">
@@ -47,6 +53,7 @@
           <span class="c-no">{{ p.no }}</span>
           <span class="c-amt">¥{{ money(p.amount) }}</span>
         </div>
+        <div class="c-sub c-dim">费用类型：{{ paymentType(p).text }}</div>
         <div class="c-sub">
           {{ p.tenantName || '—' }} · {{ p.storeName || '—' }} {{ p.roomNo || '' }}
         </div>
@@ -75,6 +82,91 @@
         </div>
       </div>
     </div>
+
+    <!-- 独立水电费收缴：只生成水电账单，不顺延房租到期日 -->
+    <van-popup
+      v-model:show="utilityShow"
+      position="bottom"
+      round
+      closeable
+      :style="{ height: '88%' }"
+    >
+      <div class="utility-page">
+        <div class="utility-title">水电费收缴</div>
+        <div class="utility-scroll">
+          <MobileSelectField
+            v-model="utilityForm.tenantId"
+            label="在住租户"
+            required
+            :options="tenantOptions"
+            @change="onUtilityTenantChange"
+          />
+          <div v-if="utilityForm.tenantId" class="tip">
+            {{ utilityForm.storeName }} · {{ utilityForm.roomNo }}；上次抄表 {{ utilityForm.meterDate || '未记录' }}：水 {{ utilityForm.lastWater }}、电 {{ utilityForm.lastElectricity }}。本次不改变房租到期日。
+          </div>
+          <MobileDateField v-model="utilityForm.paidAt" label="收款日期" required />
+
+          <div class="grp">水费</div>
+          <van-radio-group v-model="utilityForm.waterMode" direction="horizontal" class="mode-row">
+            <van-radio name="meter">按抄表</van-radio>
+            <van-radio name="flat">包月</van-radio>
+            <van-radio name="">不计</van-radio>
+          </van-radio-group>
+          <template v-if="utilityForm.waterMode === 'meter'">
+            <van-cell-group inset>
+              <van-field :model-value="String(utilityForm.lastWater)" label="上次读数" readonly />
+              <van-field v-model="utilityForm.waterReading" type="number" label="本次读数" placeholder="读数" />
+              <van-field v-model="utilityForm.waterPrice" type="number" label="水单价(元)" />
+            </van-cell-group>
+            <div class="tip">用水 {{ waterUsage }} × ¥{{ utilityForm.waterPrice }} = <b>¥{{ money(waterFee) }}</b></div>
+          </template>
+          <template v-else-if="utilityForm.waterMode === 'flat'">
+            <van-cell-group inset>
+              <van-field v-model="utilityForm.waterFee" type="number" label="水费(元)" placeholder="0" />
+            </van-cell-group>
+          </template>
+
+          <div class="grp">电费</div>
+          <van-radio-group v-model="utilityForm.electricityMode" direction="horizontal" class="mode-row">
+            <van-radio name="meter">按抄表</van-radio>
+            <van-radio name="flat">包月</van-radio>
+            <van-radio name="">不计</van-radio>
+          </van-radio-group>
+          <template v-if="utilityForm.electricityMode === 'meter'">
+            <van-cell-group inset>
+              <van-field :model-value="String(utilityForm.lastElectricity)" label="上次读数" readonly />
+              <van-field v-model="utilityForm.electricityReading" type="number" label="本次读数" placeholder="读数" />
+              <van-field v-model="utilityForm.electricityPrice" type="number" label="电单价(元)" />
+            </van-cell-group>
+            <div class="tip">用电 {{ electricityUsage }} × ¥{{ utilityForm.electricityPrice }} = <b>¥{{ money(electricityFee) }}</b></div>
+          </template>
+          <template v-else-if="utilityForm.electricityMode === 'flat'">
+            <van-cell-group inset>
+              <van-field v-model="utilityForm.electricityFee" type="number" label="电费(元)" placeholder="0" />
+            </van-cell-group>
+          </template>
+
+          <van-cell-group inset>
+            <van-field
+              v-model="utilityForm.remark"
+              type="textarea"
+              rows="2"
+              autosize
+              maxlength="100"
+              show-word-limit
+              label="备注"
+              placeholder="如：水电费（微信转账）"
+            />
+          </van-cell-group>
+          <div class="total">本次水电费合计：<b>¥{{ money(utilityTotal) }}</b></div>
+        </div>
+        <div class="utility-actions">
+          <van-button type="primary" block round :loading="utilitySaving" @click="submitUtility">
+            确认收款 ¥{{ money(utilityTotal) }}
+          </van-button>
+        </div>
+      </div>
+    </van-popup>
 
     <van-popup v-model:show="monthShow" position="bottom" round>
       <van-picker
@@ -122,7 +214,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 // 显式按需引入 Vant 组件 + 共用样式
 import {
   Search as VanSearch,
@@ -132,12 +224,16 @@ import {
   Picker as VanPicker,
   CellGroup as VanCellGroup,
   Field as VanField,
+  Radio as VanRadio,
+  RadioGroup as VanRadioGroup,
   showConfirmDialog,
   showToast
 } from 'vant'
 import './vant.css'
 import MobileSelectField from './MobileSelectField.vue'
-import { paymentApi, storeApi } from '@/api'
+import MobileDateField from './MobileDateField.vue'
+import { paymentApi, roomApi, storeApi, tenantApi } from '@/api'
+import { localDateStr } from '@/utils/date'
 
 const list = ref([])
 const stores = ref([])
@@ -148,6 +244,162 @@ const monthShow = ref(false)
 const now = new Date()
 const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 const filterMonth = ref(thisMonth)
+const utilityRooms = ref([])
+const activeTenants = ref([])
+const utilityShow = ref(false)
+const utilityLoading = ref(false)
+const utilitySaving = ref(false)
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100
+const isBlank = (v) => v === undefined || v === null || v === ''
+
+function emptyUtilityForm() {
+  return {
+    tenantId: '',
+    tenantName: '',
+    storeId: '',
+    storeName: '',
+    roomId: '',
+    roomNo: '',
+    paidAt: localDateStr(),
+    remark: '水电费',
+    waterMode: 'meter',
+    electricityMode: 'meter',
+    lastWater: 0,
+    lastElectricity: 0,
+    meterDate: '',
+    waterReading: 0,
+    electricityReading: 0,
+    waterPrice: 0,
+    electricityPrice: 0,
+    waterFee: 0,
+    electricityFee: 0
+  }
+}
+const utilityForm = reactive(emptyUtilityForm())
+
+const tenantOptions = computed(() =>
+  activeTenants.value
+    .filter((t) => t.status === 'active' && t.roomId)
+    .map((t) => ({
+      text: `${t.name} · ${storeName(t.storeId)} · ${roomNo(t.roomId)}`,
+      value: t.id
+    }))
+)
+const waterUsage = computed(() =>
+  utilityForm.waterMode === 'meter'
+    ? Math.max(0, round2((Number(utilityForm.waterReading) || 0) - (Number(utilityForm.lastWater) || 0)))
+    : 0
+)
+const electricityUsage = computed(() =>
+  utilityForm.electricityMode === 'meter'
+    ? Math.max(0, round2((Number(utilityForm.electricityReading) || 0) - (Number(utilityForm.lastElectricity) || 0)))
+    : 0
+)
+const waterFee = computed(() => {
+  if (utilityForm.waterMode === 'meter') return round2(waterUsage.value * (Number(utilityForm.waterPrice) || 0))
+  if (utilityForm.waterMode === 'flat') return round2(Number(utilityForm.waterFee) || 0)
+  return 0
+})
+const electricityFee = computed(() => {
+  if (utilityForm.electricityMode === 'meter') return round2(electricityUsage.value * (Number(utilityForm.electricityPrice) || 0))
+  if (utilityForm.electricityMode === 'flat') return round2(Number(utilityForm.electricityFee) || 0)
+  return 0
+})
+const utilityTotal = computed(() => round2(waterFee.value + electricityFee.value))
+
+function storeName(id) {
+  return stores.value.find((s) => s.id === id)?.name || '—'
+}
+function roomNo(id) {
+  return utilityRooms.value.find((r) => r.id === id)?.roomNo || '—'
+}
+
+async function openUtility() {
+  utilityLoading.value = true
+  try {
+    const [s, t, r] = await Promise.all([
+      storeApi.list(),
+      tenantApi.list({ status: 'active' }),
+      roomApi.list()
+    ])
+    stores.value = s.list || []
+    activeTenants.value = t.list || []
+    utilityRooms.value = r.list || []
+    Object.assign(utilityForm, emptyUtilityForm())
+    utilityShow.value = true
+  } catch (e) {
+    showToast(e?.response?.data?.message || e.message || '加载水电费收款信息失败')
+  } finally {
+    utilityLoading.value = false
+  }
+}
+
+function onUtilityTenantChange(tenantId) {
+  const t = activeTenants.value.find((x) => x.id === tenantId)
+  const room = utilityRooms.value.find((x) => x.id === t?.roomId)
+  const store = stores.value.find((x) => x.id === t?.storeId)
+  Object.assign(utilityForm, {
+    tenantId,
+    tenantName: t?.name || '',
+    storeId: t?.storeId || '',
+    storeName: store?.name || '',
+    roomId: t?.roomId || '',
+    roomNo: room?.roomNo || '',
+    lastWater: room?.waterMeter ?? 0,
+    lastElectricity: room?.electricityMeter ?? 0,
+    meterDate: room?.meterDate || '',
+    waterReading: room?.waterMeter ?? 0,
+    electricityReading: room?.electricityMeter ?? 0,
+    waterPrice: store?.waterPrice ?? 0,
+    electricityPrice: store?.electricityPrice ?? 0
+  })
+}
+
+async function submitUtility() {
+  if (!utilityForm.tenantId) return showToast('请选择在住租户')
+  if (!utilityForm.paidAt) return showToast('请选择收款日期')
+  if (!utilityForm.waterMode && !utilityForm.electricityMode) return showToast('请至少选择一项水电费计费方式')
+  if (utilityForm.waterMode === 'meter') {
+    const v = Number(utilityForm.waterReading)
+    if (isBlank(utilityForm.waterReading) || !Number.isFinite(v)) return showToast('请输入本次水表读数')
+    if (v < (Number(utilityForm.lastWater) || 0)) return showToast('本次水表读数不能小于上次读数')
+  }
+  if (utilityForm.electricityMode === 'meter') {
+    const v = Number(utilityForm.electricityReading)
+    if (isBlank(utilityForm.electricityReading) || !Number.isFinite(v)) return showToast('请输入本次电表读数')
+    if (v < (Number(utilityForm.lastElectricity) || 0)) return showToast('本次电表读数不能小于上次读数')
+  }
+  if (utilityTotal.value <= 0) return showToast('本次水电费合计须大于 0')
+
+  utilitySaving.value = true
+  try {
+    await paymentApi.create({
+      tenantId: utilityForm.tenantId,
+      tenantName: utilityForm.tenantName,
+      storeId: utilityForm.storeId,
+      roomId: utilityForm.roomId,
+      roomNo: utilityForm.roomNo,
+      rentAmount: 0,
+      paidAt: utilityForm.paidAt,
+      remark: utilityForm.remark,
+      waterMode: utilityForm.waterMode,
+      electricityMode: utilityForm.electricityMode,
+      waterReading: utilityForm.waterReading,
+      electricityReading: utilityForm.electricityReading,
+      waterPrice: utilityForm.waterPrice,
+      electricityPrice: utilityForm.electricityPrice,
+      waterFee: utilityForm.waterFee,
+      electricityFee: utilityForm.electricityFee
+    })
+    showToast(`已收取「${utilityForm.tenantName}」水电费 ¥${money(utilityTotal.value)}`)
+    utilityShow.value = false
+    await fetch()
+  } catch (e) {
+    showToast(e?.response?.data?.message || e.message || '水电费收款失败')
+  } finally {
+    utilitySaving.value = false
+  }
+}
 
 const years = []
 for (let y = now.getFullYear() - 2; y <= now.getFullYear() + 1; y++) years.push(String(y))
@@ -181,6 +433,14 @@ function hasUtility(p) {
     Number(p?.waterUsage) > 0 ||
     Number(p?.electricityUsage) > 0
   )
+}
+function paymentType(p) {
+  const rent = Number(p?.rentAmount) > 0
+  const utility = hasUtility(p)
+  if (!rent && utility) return { text: '水电费' }
+  if (rent && utility) return { text: '房租+水电' }
+  if (rent) return { text: '房租' }
+  return { text: '其他' }
 }
 function modeText(mode) {
   if (mode === 'meter') return '抄表'
@@ -298,6 +558,60 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.utility-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 20px 0 16px;
+  box-sizing: border-box;
+}
+.utility-title {
+  flex: none;
+  font-size: 16px;
+  font-weight: 500;
+  text-align: center;
+  margin-bottom: 12px;
+}
+.utility-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.utility-actions {
+  flex: none;
+  padding: 12px 16px 0;
+  border-top: 1px solid #f0f0f0;
+}
+.grp {
+  font-size: 13px;
+  color: #8c8c8c;
+  padding: 14px 16px 6px;
+}
+.tip {
+  margin: 8px 16px;
+  padding: 8px 10px;
+  background: #fafafa;
+  border-radius: 8px;
+  color: #646566;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.tip b { color: rgba(0, 0, 0, 0.88); }
+.mode-row {
+  padding: 0 16px 8px;
+}
+.mode-row :deep(.van-radio) { margin-right: 14px; }
+.total {
+  margin: 12px 16px;
+  padding-top: 12px;
+  border-top: 1px solid #f0f0f0;
+  font-size: 15px;
+}
+.total b {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(0, 0, 0, 0.88);
+}
 .sum {
   display: flex;
   gap: 10px;
