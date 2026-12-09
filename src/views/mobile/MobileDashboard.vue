@@ -54,7 +54,7 @@
 
     <van-popup v-model:show="collectShow" position="bottom" round>
       <div class="sheet">
-        <div class="sheet-title">房租收缴 · {{ collectForm.tenantName }}</div>
+        <div class="sheet-title">{{ utilityOnly ? '水电费收缴' : '房租收缴' }} · {{ collectForm.tenantName }}</div>
         <van-cell-group inset>
           <van-cell title="房间" :value="`${collectForm.storeName} ${collectForm.roomNo}`" />
           <van-cell title="本期到期" :value="collectForm.oldDue || '—'" />
@@ -65,12 +65,20 @@
           label="收取房租(元)"
           placeholder="请输入金额"
         />
-        <MobileDateField v-model="collectForm.newDue" label="房租延期至" required />
         <div style="padding: 0 16px 8px; color: #969799; font-size: 12px">
-          默认按本期到期日 +1 个月（逾期缴费不改变每月固定日期）
+          填 0 并选择水/电计费方式 = 本次只收水电费，不修改房租到期日
         </div>
-        <div v-if="collectForm.newDue && collectForm.newDue < TODAY" style="padding: 0 16px 8px; color: #ed6a0c; font-size: 12px">
-          本期已逾期超过一个月，顺延后仍是过去日期，请按实际补缴期数手动调整。
+        <template v-if="!utilityOnly">
+          <MobileDateField v-model="collectForm.newDue" label="房租延期至" required />
+          <div style="padding: 0 16px 8px; color: #969799; font-size: 12px">
+            默认按本期到期日 +1 个月（逾期缴费不改变每月固定日期）
+          </div>
+          <div v-if="collectForm.newDue && collectForm.newDue < TODAY" style="padding: 0 16px 8px; color: #ed6a0c; font-size: 12px">
+            本期已逾期超过一个月，顺延后仍是过去日期，请按实际补缴期数手动调整。
+          </div>
+        </template>
+        <div v-else class="tip" style="margin: 0 16px 8px">
+          本次房租为 0，仅收取水电费；房租到期日保持不变。
         </div>
         <MobileDateField v-model="collectForm.paidAt" label="收款日期" required />
 
@@ -127,7 +135,9 @@
 
         <div class="total">
           本次应收合计：<b>¥{{ totalPay }}</b>
-          <span v-if="utilityFee > 0" class="total-sub">（房租 ¥{{ collectForm.rentAmount }} + 水电 ¥{{ utilityFee }}）</span>
+          <span v-if="utilityFee > 0" class="total-sub">
+            （房租 ¥{{ collectForm.rentAmount }} + 水电 ¥{{ utilityFee }}）<template v-if="utilityOnly"> · 房租到期日不变</template>
+          </span>
         </div>
         <van-button
           type="primary"
@@ -136,7 +146,7 @@
           :loading="paying"
           @click="confirmCollect"
         >
-          确认收款 ¥{{ totalPay }}
+          {{ utilityOnly ? '确认收取水电费' : '确认收款' }} ¥{{ totalPay }}
         </van-button>
       </div>
     </van-popup>
@@ -170,7 +180,7 @@ import {
 } from 'vant'
 import './vant.css'
 import MobileDateField from './MobileDateField.vue'
-import { dashboardApi, tenantApi, reminderApi } from '@/api'
+import { dashboardApi, tenantApi, paymentApi, reminderApi } from '@/api'
 import { nextDueDate, localDateStr } from '@/utils/date'
 
 const router = useRouter()
@@ -293,6 +303,7 @@ const collectForm = reactive({
   tenantName: '',
   storeId: null,
   storeName: '',
+  roomId: null,
   roomNo: '',
   rentAmount: 0,
   oldDue: '',
@@ -343,6 +354,8 @@ const electricityFeeTotal = computed(() => {
 })
 const utilityFee = computed(() => round2(waterFeeTotal.value + electricityFeeTotal.value))
 const totalPay = computed(() => round2((Number(collectForm.rentAmount) || 0) + utilityFee.value))
+// 房租填 0 且有水电费 = 本次只收水电费：走独立水电单接口，不顺延房租到期日
+const utilityOnly = computed(() => (Number(collectForm.rentAmount) || 0) <= 0 && utilityFee.value > 0)
 
 function openCollect(record) {
   Object.assign(collectForm, {
@@ -350,6 +363,7 @@ function openCollect(record) {
     tenantName: record.name,
     storeId: record.storeId,
     storeName: record.storeName,
+    roomId: record.roomId ?? null,
     roomNo: record.roomNo,
     rentAmount: record.rent,
     oldDue: record.rentDueDate,
@@ -372,19 +386,27 @@ function openCollect(record) {
 }
 
 async function confirmCollect() {
-  const rentAmount = Number(collectForm.rentAmount)
-  if (!collectForm.newDue) {
+  const rentAmount = Number(collectForm.rentAmount) || 0
+  // 房租填 0 且有水电费 => 本次只收水电费，不校验延期日、不调用会顺延到期日的收缴接口
+  const onlyUtility = rentAmount <= 0 && utilityFee.value > 0
+  if (!onlyUtility && !collectForm.newDue) {
     showToast('请选择房租延期日')
     return
   }
-  if (!rentAmount || rentAmount <= 0) {
-    showToast('请输入收取房租金额')
+  if (!onlyUtility && rentAmount <= 0) {
+    showToast('请输入收取房租金额；若本次只收水电费，请把房租填 0 并选择水/电计费方式')
     return
   }
+  // 抄表读数：空值、非数字、负数、倒抄都要拦，与后端 validateUtilityInput 口径一致
+  const isBlank = (v) => v === undefined || v === null || v === ''
   if (collectForm.waterMode === 'meter') {
-    const w = Number(collectForm.waterReading)
-    if (!Number.isFinite(w)) {
+    if (isBlank(collectForm.waterReading)) {
       showToast('水费按抄表计费请输入本次水表读数')
+      return
+    }
+    const w = Number(collectForm.waterReading)
+    if (!Number.isFinite(w) || w < 0) {
+      showToast('水表读数须为不小于 0 的数字')
       return
     }
     if (w < Number(collectForm.lastWater || 0)) {
@@ -393,9 +415,13 @@ async function confirmCollect() {
     }
   }
   if (collectForm.electricityMode === 'meter') {
-    const e = Number(collectForm.electricityReading)
-    if (!Number.isFinite(e)) {
+    if (isBlank(collectForm.electricityReading)) {
       showToast('电费按抄表计费请输入本次电表读数')
+      return
+    }
+    const e = Number(collectForm.electricityReading)
+    if (!Number.isFinite(e) || e < 0) {
+      showToast('电表读数须为不小于 0 的数字')
       return
     }
     if (e < Number(collectForm.lastElectricity || 0)) {
@@ -405,12 +431,7 @@ async function confirmCollect() {
   }
   paying.value = true
   try {
-    // 用后端原子接口：一条收款记录（含水电费）+ 顺延到期日 + 推进水电表读数
-    await tenantApi.collect(collectForm.tenantId, {
-      rentAmount,
-      newDue: collectForm.newDue,
-      paidAt: collectForm.paidAt,
-      remark: collectForm.remark,
+    const utilityPayload = {
       waterMode: collectForm.waterMode,
       electricityMode: collectForm.electricityMode,
       waterReading: collectForm.waterReading,
@@ -419,9 +440,33 @@ async function confirmCollect() {
       electricityPrice: collectForm.electricityPrice,
       waterFee: collectForm.waterFee,
       electricityFee: collectForm.electricityFee
-    })
-    const extra = utilityFee.value > 0 ? `（含水电 ¥${utilityFee.value}）` : ''
-    showToast(`已收「${collectForm.tenantName}」¥${totalPay.value}${extra}，到期日延至 ${collectForm.newDue}`)
+    }
+    if (onlyUtility) {
+      // 独立水电单：房租 0，不改房租到期日（与收费账单页「水电费收缴」同一接口）
+      await paymentApi.create({
+        tenantId: collectForm.tenantId,
+        tenantName: collectForm.tenantName,
+        storeId: collectForm.storeId,
+        roomId: collectForm.roomId,
+        roomNo: collectForm.roomNo,
+        rentAmount: 0,
+        paidAt: collectForm.paidAt,
+        remark: collectForm.remark,
+        ...utilityPayload
+      })
+      showToast(`已收取「${collectForm.tenantName}」水电费 ¥${utilityFee.value}，房租到期日不变`)
+    } else {
+      // 用后端原子接口：一条收款记录（含水电费）+ 顺延到期日 + 推进水电表读数
+      await tenantApi.collect(collectForm.tenantId, {
+        rentAmount,
+        newDue: collectForm.newDue,
+        paidAt: collectForm.paidAt,
+        remark: collectForm.remark,
+        ...utilityPayload
+      })
+      const extra = utilityFee.value > 0 ? `（含水电 ¥${utilityFee.value}）` : ''
+      showToast(`已收「${collectForm.tenantName}」¥${totalPay.value}${extra}，到期日延至 ${collectForm.newDue}`)
+    }
     collectShow.value = false
     load()
   } catch (e) {

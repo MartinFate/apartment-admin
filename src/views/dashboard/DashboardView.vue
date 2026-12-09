@@ -97,11 +97,11 @@
     <!-- 房租收缴确认框 -->
     <a-modal
       v-model:open="payModalOpen"
-      title="房租收缴"
+      :title="utilityOnly ? '水电费收缴' : '房租收缴'"
       @ok="confirmPay"
       @cancel="payModalOpen = false"
       :confirm-loading="paying"
-      ok-text="确认收款"
+      :ok-text="utilityOnly ? '确认收取水电费' : '确认收款'"
       cancel-text="取消"
       :width="isMobile ? '94vw' : 520"
     >
@@ -113,15 +113,22 @@
       </a-descriptions>
 
       <a-form layout="vertical">
-        <a-form-item label="收取房租（元）">
+        <a-form-item label="收取房租（元）" extra="填 0 并选择水/电计费方式 = 本次只收水电费，不修改房租到期日">
           <a-input-number v-model:value="payForm.rentAmount" :min="0" :precision="0" style="width: 100%" />
         </a-form-item>
-        <a-form-item label="房租延期至（默认按本期到期日 +1 个月）">
+        <a-form-item v-if="!utilityOnly" label="房租延期至（默认按本期到期日 +1 个月）">
           <a-date-picker v-model:value="payForm.newDue" value-format="YYYY-MM-DD" style="width: 100%" />
           <div v-if="payForm.newDue && payForm.newDue < TODAY" class="form-warning">
             本期已逾期超过一个月，顺延后仍是过去日期，请按实际补缴期数手动调整。
           </div>
         </a-form-item>
+        <a-alert
+          v-else
+          type="info"
+          show-icon
+          style="margin-bottom: 16px"
+          message="本次房租为 0，仅收取水电费；房租到期日保持不变。"
+        />
         <a-form-item label="收款日期">
           <a-date-picker v-model:value="payForm.paidAt" value-format="YYYY-MM-DD" style="width: 100%" />
         </a-form-item>
@@ -213,7 +220,10 @@
       <div class="total-line">
         <span class="total-label">本次应收合计</span>
         <b>¥{{ money(totalPay) }}</b>
-        <span v-if="utilityFee > 0" class="total-sub">房租 ¥{{ money(payForm.rentAmount) }} + 水电 ¥{{ money(utilityFee) }}</span>
+        <span v-if="utilityFee > 0" class="total-sub">
+          房租 ¥{{ money(payForm.rentAmount) }} + 水电 ¥{{ money(utilityFee) }}
+          <template v-if="utilityOnly"> · 房租到期日不变</template>
+        </span>
       </div>
     </a-modal>
   </div>
@@ -224,7 +234,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons-vue'
-import { dashboardApi, tenantApi, reminderApi } from '@/api'
+import { dashboardApi, tenantApi, paymentApi, reminderApi } from '@/api'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { nextDueDate, localDateStr } from '@/utils/date'
 
@@ -402,6 +412,8 @@ const electricityFeeTotal = computed(() => {
 })
 const utilityFee = computed(() => round2(waterFeeTotal.value + electricityFeeTotal.value))
 const totalPay = computed(() => round2((Number(payForm.rentAmount) || 0) + utilityFee.value))
+// 房租填 0 且有水电费 = 本次只收水电费：走独立水电单接口，不顺延房租到期日
+const utilityOnly = computed(() => (Number(payForm.rentAmount) || 0) <= 0 && utilityFee.value > 0)
 
 // 默认延期：始终以本期到期日为锚点 + 1 个自然月，逾期缴费不改变每月固定日期（见 @/utils/date）
 
@@ -435,18 +447,27 @@ function openCollect(record) {
 }
 
 async function confirmPay() {
-  if (!payForm.newDue) {
+  const rentAmount = Number(payForm.rentAmount) || 0
+  // 房租填 0 且有水电费 => 本次只收水电费，不校验延期日、不调用会顺延到期日的收缴接口
+  const onlyUtility = rentAmount <= 0 && utilityFee.value > 0
+  if (!onlyUtility && !payForm.newDue) {
     message.warning('请选择房租延期日')
     return
   }
-  if (!payForm.rentAmount || payForm.rentAmount <= 0) {
-    message.warning('请输入收取房租金额')
+  if (!onlyUtility && rentAmount <= 0) {
+    message.warning('请输入收取房租金额；若本次只收水电费，请把房租填 0 并选择水/电计费方式')
     return
   }
+  // 抄表读数：空值、非数字、负数、倒抄都要拦，与后端 validateUtilityInput 口径一致
+  const isBlank = (v) => v === undefined || v === null || v === ''
   if (payForm.waterMode === 'meter') {
-    const w = Number(payForm.waterReading)
-    if (!Number.isFinite(w)) {
+    if (isBlank(payForm.waterReading)) {
       message.warning('水费按抄表计费请输入本次水表读数')
+      return
+    }
+    const w = Number(payForm.waterReading)
+    if (!Number.isFinite(w) || w < 0) {
+      message.warning('水表读数须为不小于 0 的数字')
       return
     }
     if (w < Number(payForm.lastWater || 0)) {
@@ -455,9 +476,13 @@ async function confirmPay() {
     }
   }
   if (payForm.electricityMode === 'meter') {
-    const e = Number(payForm.electricityReading)
-    if (!Number.isFinite(e)) {
+    if (isBlank(payForm.electricityReading)) {
       message.warning('电费按抄表计费请输入本次电表读数')
+      return
+    }
+    const e = Number(payForm.electricityReading)
+    if (!Number.isFinite(e) || e < 0) {
+      message.warning('电表读数须为不小于 0 的数字')
       return
     }
     if (e < Number(payForm.lastElectricity || 0)) {
@@ -467,12 +492,7 @@ async function confirmPay() {
   }
   paying.value = true
   try {
-    // 单步原子接口：生成收款记录（含水电费）+ 顺延到期日 + 推进水电表读数
-    await tenantApi.collect(payForm.tenantId, {
-      rentAmount: payForm.rentAmount,
-      newDue: payForm.newDue,
-      paidAt: payForm.paidAt,
-      remark: payForm.remark,
+    const utilityPayload = {
       waterMode: payForm.waterMode,
       electricityMode: payForm.electricityMode,
       waterReading: payForm.waterReading,
@@ -481,11 +501,35 @@ async function confirmPay() {
       electricityPrice: payForm.electricityPrice,
       waterFee: payForm.waterFee,
       electricityFee: payForm.electricityFee
-    })
-    const extra = utilityFee.value > 0 ? `（含水电 ¥${utilityFee.value}）` : ''
-    message.success(
-      `已收取「${payForm.tenantName}」¥${totalPay.value}${extra}，到期日延至 ${payForm.newDue}`
-    )
+    }
+    if (onlyUtility) {
+      // 独立水电单：房租 0，不改房租到期日（与收费账单页「水电费收缴」同一接口）
+      await paymentApi.create({
+        tenantId: payForm.tenantId,
+        tenantName: payForm.tenantName,
+        storeId: payForm.storeId,
+        roomId: payForm.roomId,
+        roomNo: payForm.roomNo,
+        rentAmount: 0,
+        paidAt: payForm.paidAt,
+        remark: payForm.remark,
+        ...utilityPayload
+      })
+      message.success(`已收取「${payForm.tenantName}」水电费 ¥${money(utilityFee.value)}，房租到期日不变`)
+    } else {
+      // 单步原子接口：生成收款记录（含水电费）+ 顺延到期日 + 推进水电表读数
+      await tenantApi.collect(payForm.tenantId, {
+        rentAmount,
+        newDue: payForm.newDue,
+        paidAt: payForm.paidAt,
+        remark: payForm.remark,
+        ...utilityPayload
+      })
+      const extra = utilityFee.value > 0 ? `（含水电 ¥${money(utilityFee.value)}）` : ''
+      message.success(
+        `已收取「${payForm.tenantName}」¥${money(totalPay.value)}${extra}，到期日延至 ${payForm.newDue}`
+      )
+    }
     payModalOpen.value = false
     load()
   } catch (e) {
