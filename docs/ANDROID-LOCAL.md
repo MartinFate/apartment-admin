@@ -41,6 +41,8 @@
 
 **跨域依赖 CT105 nginx 的 CORS 头**：`capacitor.config.json` 已设 `CapacitorHttp.enabled=false`。早期版本曾用 CapacitorHttp 原生层绕过 CORS，但真机长时间/快速切页时原生桥接回调会丢失，导致请求 Promise 永久挂起、界面数据全变 0 且不报错（服务端 nginx 日志显示请求根本没发出）。改为标准 XHR 后，跨域由 CT105 nginx `/api/` 段的 CORS 响应头放行（`Access-Control-Allow-Origin $http_origin` + `OPTIONS → 204`）。**若重新部署 CT105 nginx，务必保留这段 CORS 配置**，否则在线模式会因跨域失败连不上；配置备份在服务器 `/etc/nginx/sites-enabled/apartment-admin.bak.cors-20261212`（改动前）与当前生效配置。
 
+**禁用 API 条件缓存（304 空数据坑）**：标准 WebView 会缓存 GET，而 Express 自动给 GET 加 `ETag`；第二次请求带 `If-None-Match` 时服务端回 **304 空响应体**，APP 拿到空数据 → 界面显示"暂无门店/全 0"，表现为「刚进去正常、增删也成功，刷新后数据全没」。双层修复：① CT105 nginx `/api/` 段加 `proxy_set_header If-None-Match ""` / `If-Modified-Since ""`（清空客户端条件头）+ `proxy_hide_header ETag` / `Last-Modified`（隐藏后端校验头）+ `add_header Cache-Control "no-store, no-cache, must-revalidate" always`；备份 `apartment-admin.bak.nocache-20261212`。② APP 在线模式 GET 请求加 `Cache-Control: no-cache` / `Pragma: no-cache` 头 + `_nc` 时间戳参数（`src/api/request.js`，由 `onlineMode` 门控，Web 端零影响）。**重新部署 nginx 时同样必须保留这段禁缓存配置**，否则 304 问题会复现。
+
 ### 在线请求稳健性（v2 真机修复）
 
 真机测试中曾出现「首次登录报网络错误，重试即成功」与「快速切换菜单连续弹多个 10000ms 超时、数据不显示」。根因：无 keep-alive 导致每次切页并发 2~4 个请求，请求层超时仅 10s 且每个失败都单独弹窗（**请求彻底卡死、数据全 0 则是 CapacitorHttp 桥接回调丢失，已通过关闭 CapacitorHttp + nginx CORS 根治，见上节**）。本节策略只处理普通网络抖动，集中在 `src/api/requestPolicy.js`（纯逻辑）与 `src/api/request.js`，**全部由 `onlineMode` 门控，Web 端行为完全不变**：

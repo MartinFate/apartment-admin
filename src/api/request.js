@@ -35,6 +35,14 @@ request.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+  // 在线模式：禁用 WebView 的 GET 条件缓存。Express 会给 GET 自动加 ETag，
+  // WebView 第二次带 If-None-Match 时服务端回 304 空响应体，界面数据会全变 0。
+  // 加 no-cache 头 + 时间戳参数（由 onlineMode 门控，Web 端不受影响）。
+  if (onlineMode && String(config.method || 'get').toLowerCase() === 'get') {
+    config.headers['Cache-Control'] = 'no-cache'
+    config.headers['Pragma'] = 'no-cache'
+    config.params = { ...(config.params || {}), _nc: Date.now() }
+  }
   return config
 })
 

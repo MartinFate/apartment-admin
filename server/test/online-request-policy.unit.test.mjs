@@ -88,4 +88,6 @@ describe('request.js 接线校验（静态）', () => {
   ok('错误提示经过去重门控', /shouldToast\(msg/.test(reqJs))
   ok('401 分支仍保留 token 清理与跳转',
     /status === 401[\s\S]{0,300}localStorage\.removeItem\('ap_token'\)/.test(reqJs))
+  ok('在线模式 GET 请求禁用 WebView 条件缓存（防 304 空数据）',
+    /onlineMode[\s\S]{0,260}Cache-Control[\s\S]{0,80}no-cache[\s\S]{0,200}_nc:\s*Date\.now\(\)/.test(reqJs))
 })
