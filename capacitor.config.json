@@ -4,9 +4,12 @@
   "webDir": "dist-local",
   "bundledWebRuntime": false,
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": true
   },
   "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
     "CapacitorSQLite": {
       "androidIsEncryption": true,
       "iosIsEncryption": true,

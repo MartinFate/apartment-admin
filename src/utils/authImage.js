@@ -11,6 +11,18 @@
 
 const blobCache = new Map()
 const pending = new Map()
+// 混合模式在线态下，后端返回的 /api/uploads/... 是相对路径，
+// 由启动钩子注入服务器绝对前缀，使原生 HTTP 能正确取图。
+let apiBase = ''
+
+export function setApiBaseUrl(base) {
+  apiBase = base ? String(base).replace(/\/+$/, '') : ''
+  clearImageCache()
+}
+
+function withBase(url) {
+  return apiBase && url.startsWith('/api/') ? `${apiBase}${url}` : url
+}
 // 每次清空缓存（登录/登出/401）递增；进行中的请求若发现代数已变，就不再把 Blob 写回，
 // 避免上一个账号的身份证照片在新会话里残留。
 let generation = 0
@@ -42,7 +54,7 @@ export async function resolveImage(url) {
   const gen = generation
   const task = (async () => {
     const token = localStorage.getItem('ap_token')
-    const res = await fetch(url, {
+    const res = await fetch(withBase(url), {
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     })
     if (res.status === 401) {

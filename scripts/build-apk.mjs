@@ -18,7 +18,7 @@ function step(label, cmd, args, cwd = root) {
   }
 }
 
-step('1/3 构建本地版前端', process.execPath, [path.join(root, 'scripts', 'build-local.mjs')])
+step('1/3 构建混合版前端（本地/在线可切换）', process.execPath, [path.join(root, 'scripts', 'build-hybrid.mjs')])
 step('2/3 同步 Capacitor 工程', win ? 'npx.cmd' : 'npx', ['cap', 'sync', 'android'])
 
 const gradlew = path.join(root, 'android', win ? 'gradlew.bat' : 'gradlew')

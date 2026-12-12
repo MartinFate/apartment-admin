@@ -21,6 +21,9 @@
       message="阶段一（本地部署）已实现账号与登录边界；角色用于标识职责，门店级数据隔离将在上云多人时启用。"
     />
 
+    <!-- APK 混合版专用：本地/在线模式切换（Web 版解析为空组件） -->
+    <ModeSwitch />
+
     <a-table
       :columns="columns"
       :data-source="list"
@@ -118,6 +121,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import { PlusOutlined, LockOutlined } from '@ant-design/icons-vue'
+import ModeSwitch from '@/mode-switch'
 import { userApi, storeApi } from '@/api'
 import { authApi } from '@/api/auth'
 import { useAuthStore } from '@/store/auth'

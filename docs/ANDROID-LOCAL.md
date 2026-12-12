@@ -1,8 +1,43 @@
-# 安卓本地单机版（APK）构建与使用
+# 安卓版（APK）构建与使用：本地单机 / 连接服务器
 
-> 状态：**APK 已在本机命令行成功构建**（Capacitor 8.7.1 / JDK 21 / SDK 36 / Gradle 8.14.3），产物 `android/app/build/outputs/apk/debug/app-debug.apk`；待安装到手机做功能验收。
-> 定位：完全独立单机，一台设备一个账号 + PIN / 生物识别解锁，身份证等 PII 加密存储，不连接 CT105，不上架应用商店。
-> 与 Web 版关系：共用同一套 Vue 3 + Vant 移动组件，只在构建时通过 `VITE_LOCAL=1` 切换数据层；Web 版 `dist` 不受影响。
+> 状态：**APK 已在本机命令行成功构建**（Capacitor 8.7.1 / JDK 21 / SDK 36 / Gradle 8.14.3），产物 `android/app/build/outputs/apk/debug/app-debug.apk`。
+> 定位：一个 APK 内支持两种运行模式，可在「系统设置 → 切换运行模式」随时切换：
+> - **本地单机**：数据仅存本机加密 SQLite，一台设备一个账号 + PIN / 生物识别解锁，内置 CT105 种子数据，不上架应用商店。
+> - **连接服务器**：使用局域网内 CT105 后台的真实数据，账号密码登录（与 Web 版同一套账号）。
+> 与 Web 版关系：共用同一套 Vue 3 + Vant 移动组件，通过 Vite 别名在数据层切换；Web 版 `dist` 零污染（不含任何 Capacitor / hybrid 代码）。
+
+## 0. 混合模式：本地 / 在线切换（APK 专属）
+
+首次启动会显示模式选择界面，二选一：
+
+| 模式 | 数据 | 解锁 | 服务器地址 |
+| ---- | ---- | ---- | ---------- |
+| 本地单机 | 本机加密 SQLite | PIN / 生物识别 | 无 |
+| 连接服务器 | CT105 后台 | 账号密码登录 | 默认 `http://192.168.69.105`，可选时填写 |
+
+**测试连接 CT105 的步骤**：
+
+1. 手机与 CT105（`192.168.69.105`）连**同一局域网 WiFi**。
+2. 首次启动选「连接服务器」，确认服务器地址为 `http://192.168.69.105`，点「连接并继续」。
+3. 进入登录页，输入 CT105 的有效账号密码（与 Web 版一致）。
+4. 登录成功后即可使用工作台 / 房源 / 租户 / 收费等全部功能，数据实时读写服务器。
+
+**切换模式**：进入「系统设置 → 切换运行模式」，确认后会清空模式标记与当前会话并重启，回到模式选择界面。
+
+**技术要点**：
+
+| 路径 | 作用 |
+| ---- | ---- |
+| `src/hybrid/config.js` | 运行模式与服务器地址存 Capacitor Preferences，内存同步缓存 |
+| `src/hybrid/api/index.js` | `@/api` 的运行时代理，按模式把方法调用分派到本地 SQLite 或在线 HTTP |
+| `src/hybrid/boot.js` | `@/local-boot` 的启动钩子：本地走解锁，在线注入服务器地址并交给路由守卫引导登录 |
+| `src/hybrid/authImage.js` | `@/utils/authImage` 的代理，按模式解析本地 / 在线附件 |
+| `src/hybrid/ModeSelectApp.vue` | 首次启动的模式选择界面 |
+| `src/hybrid/ModeSwitch.vue` | 系统设置里的切换入口 |
+| `vite.config.js` | `VITE_HYBRID=1` 时把上述别名指向 `src/hybrid`；Web / 纯本地版指向各自的空实现或本地适配器 |
+| `scripts/build-hybrid.mjs` | 混合版构建入口，`VITE_HYBRID=1`，产物写入 `dist-local` |
+
+在线模式通过 CapacitorHttp（原生层 HTTP）发请求，`capacitor.config.json` 已开启 `CapacitorHttp.enabled=true`，安卓清单已加 `usesCleartextTraffic=true` 以支持局域网 `http://` 明文；**因此无需改动 CT105 的 CORS 配置或生产环境**。`src/api/request.js` 与 `src/utils/authImage.js` 新增 `setApiBaseUrl()`，仅在在线模式由启动钩子注入服务器地址，Web 版不调用、行为不变。
 
 ## 1. 代码结构
 

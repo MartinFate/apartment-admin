@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "build:local": "node scripts/build-local.mjs",
+    "build:hybrid": "node scripts/build-hybrid.mjs",
     "local:deps": "npm install @capacitor/core@8.7.1 @capacitor/cli@8.7.1 @capacitor/android@8.7.1 @capacitor-community/sqlite@8.1.1 @capacitor/preferences@8.0.1 @capacitor/filesystem@8.1.6 @capgo/capacitor-native-biometric@8.9.3 capacitor-secure-storage-plugin@0.14.2",
     "cap:add": "npx cap add android",
     "cap:sync": "npx cap sync android",

@@ -9,6 +9,9 @@
       阶段一（本地部署）已实现账号与登录边界；角色用于标识职责，门店级数据隔离将在上云多人时启用。
     </div>
 
+    <!-- APK 混合版专用：本地/在线模式切换（Web 版解析为空组件） -->
+    <ModeSwitch />
+
     <!-- 本地单机版专用：整库备份与恢复（Web 版不渲染） -->
     <template v-if="isLocal">
       <div class="grp">本地账本备份</div>
@@ -135,6 +138,7 @@ import {
 import './vant.css'
 import MobileSelectField from './MobileSelectField.vue'
 import MobileFormSheet from './MobileFormSheet.vue'
+import ModeSwitch from '@/mode-switch'
 import { userApi, storeApi } from '@/api'
 import { authApi } from '@/api/auth'
 import { useAuthStore } from '@/store/auth'
