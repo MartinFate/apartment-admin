@@ -130,13 +130,21 @@ export function lastId(result) {
 // 本地单机账号：解锁即拥有管理员权限，不设应用内密码。
 // 只建一个用户 + 一个空门店，避免把服务端的演示租客混进真实账本。
 async function seed() {
-  const u = await get('SELECT COUNT(*) AS c FROM users')
-  if (!u || u.c > 0) return
   const now = nowLocalSeed()
-  // 本机管理员账号始终独立创建，不导入 CT105 的账号与密码哈希
-  await run('INSERT INTO users (username, password_hash, name, role, status, created_at) VALUES (?,?,?,?,?,?)', [
-    'local', '', '本机用户', 'admin', 'active', now
-  ])
+  // 以「业务数据表是否有数据」作为是否已初始化的判据，而不是 users 表。
+  // 早期失败版本会在建完 users 后、导入种子时报错，留下「有账号但业务表全空」的
+  // 半初始化库；若仍按 users 判据就会跳过种子，覆盖安装后一直显示 0 数据。
+  const r = await get('SELECT COUNT(*) AS c FROM rooms')
+  if (r && r.c > 0) return
+
+  // 半初始化库可能已有本机管理员账号，先补齐再导种子，避免重复账号。
+  const u = await get('SELECT COUNT(*) AS c FROM users')
+  if (!u || u.c === 0) {
+    // 本机管理员账号始终独立创建，不导入 CT105 的账号与密码哈希
+    await run('INSERT INTO users (username, password_hash, name, role, status, created_at) VALUES (?,?,?,?,?,?)', [
+      'local', '', '本机用户', 'admin', 'active', now
+    ])
+  }
 
   // 首次建库导入内置的 CT105 业务数据（不含附件），让装上就有数据可测。
   // 用事务保证原子性；按列名插入，只写目标库存在的列，忽略种子里多出的列。
@@ -144,6 +152,8 @@ async function seed() {
     await transaction(async () => {
       for (const table of TABLES) {
         if (table === 'users') continue
+        // 先清空再导入：半初始化库可能残留部分业务记录，显式 id 插入会主键冲突。
+        await run(`DELETE FROM ${table}`)
         const rows = seedPack.tables[table]
         if (!Array.isArray(rows) || !rows.length) continue
         const info = await all(`PRAGMA table_info(${table})`)

@@ -65,6 +65,12 @@ ok('runSQL 的 transaction=true 会 beginTransaction（根因注释在码）',
 ok('seed 失败时重置 conn/连接状态',
   /await seed\(\)[\s\S]{0,400}conn = null[\s\S]{0,60}throw e/.test(db))
 
+// 半初始化库（有 users 但业务表空）必须能重新导入种子，不能只看 users 判据。
+ok('seed 以 rooms 业务表判据（修复半初始化库 0 数据）',
+  /SELECT COUNT\(\*\) AS c FROM rooms[\s\S]{0,120}r\.c > 0\) return/.test(db))
+ok('导入种子前先清空业务表（避免半初始化主键冲突）',
+  /DELETE FROM \$\{table\}/.test(db) && /INSERT INTO \$\{table\}/.test(db))
+
 // 种子导入仍保留。
 ok('首次建库仍导入 CT105 种子', /await seed\(\)/.test(db) && /ct105-seed\.json/.test(db))
 
