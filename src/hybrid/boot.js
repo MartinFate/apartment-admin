@@ -9,7 +9,8 @@ import { loadConfig, getMode, getServerUrl, setMode, setServerUrl } from './conf
 
 async function configureOnline() {
   // 在线模式：把 HTTP 请求与受保护附件的地址前缀指向所选服务器。
-  // CapacitorHttp（原生层）会接管 fetch/XHR，绕开 WebView 的 CORS 限制。
+  // 走标准 XHR/fetch（WebView 网络栈），跨域由 CT105 nginx 的 CORS 响应头放行；
+  // 已关闭 CapacitorHttp（enabled=false），避免原生桥接在切页高并发下回调丢失导致请求永久挂起。
   const { setApiBaseUrl: setReqBase } = await import('../api/request.js')
   const { setApiBaseUrl: setImgBase } = await import('../utils/authImage.js')
   const base = getServerUrl()

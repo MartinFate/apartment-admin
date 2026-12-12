@@ -57,7 +57,8 @@ ok('Web 版模式切换指向空组件', /ModeSwitchEmpty\.vue/.test(vite))
 // ---- 构建链 ----
 ok('混合构建设置 VITE_HYBRID=1', /VITE_HYBRID:\s*'1'/.test(buildHybrid))
 ok('APK 构建调用混合前端构建', /build-hybrid\.mjs/.test(buildApk))
-ok('CapacitorHttp 已启用（原生 HTTP 绕过 CORS）', /"CapacitorHttp"[\s\S]{0,80}"enabled":\s*true/.test(capCfg))
+ok('CapacitorHttp 已关闭（避免原生桥接切页高并发回调丢失导致请求永久挂起）', /"CapacitorHttp"[\s\S]{0,80}"enabled":\s*false/.test(capCfg))
+ok('启动注释说明跨域靠 nginx CORS', /nginx.*CORS|CORS.*nginx/.test(boot))
 ok('安卓允许明文 HTTP（局域网 http://）', /usesCleartextTraffic="true"/.test(manifest))
 
 // ---- 模式切换 UI ----

@@ -37,11 +37,13 @@
 | `vite.config.js` | `VITE_HYBRID=1` 时把上述别名指向 `src/hybrid`；Web / 纯本地版指向各自的空实现或本地适配器 |
 | `scripts/build-hybrid.mjs` | 混合版构建入口，`VITE_HYBRID=1`，产物写入 `dist-local` |
 
-在线模式通过 CapacitorHttp（原生层 HTTP）发请求，`capacitor.config.json` 已开启 `CapacitorHttp.enabled=true`，安卓清单已加 `usesCleartextTraffic=true` 以支持局域网 `http://` 明文；**因此无需改动 CT105 的 CORS 配置或生产环境**。`src/api/request.js` 与 `src/utils/authImage.js` 新增 `setApiBaseUrl()`，仅在在线模式由启动钩子注入服务器地址，Web 版不调用、行为不变。
+在线模式走**标准 XHR/fetch（WebView 网络栈）**，`src/api/request.js` 与 `src/utils/authImage.js` 的 `setApiBaseUrl()` 仅在在线模式由启动钩子注入服务器地址，Web 版不调用、行为不变。安卓清单已加 `usesCleartextTraffic=true` 支持局域网 `http://` 明文。
+
+**跨域依赖 CT105 nginx 的 CORS 头**：`capacitor.config.json` 已设 `CapacitorHttp.enabled=false`。早期版本曾用 CapacitorHttp 原生层绕过 CORS，但真机长时间/快速切页时原生桥接回调会丢失，导致请求 Promise 永久挂起、界面数据全变 0 且不报错（服务端 nginx 日志显示请求根本没发出）。改为标准 XHR 后，跨域由 CT105 nginx `/api/` 段的 CORS 响应头放行（`Access-Control-Allow-Origin $http_origin` + `OPTIONS → 204`）。**若重新部署 CT105 nginx，务必保留这段 CORS 配置**，否则在线模式会因跨域失败连不上；配置备份在服务器 `/etc/nginx/sites-enabled/apartment-admin.bak.cors-20261212`（改动前）与当前生效配置。
 
 ### 在线请求稳健性（v2 真机修复）
 
-真机测试中曾出现「首次登录报网络错误，重试即成功」与「快速切换菜单连续弹多个 10000ms 超时、数据不显示」。根因：CapacitorHttp 原生层冷启动瞬时抖动 + 无 keep-alive 导致每次切页并发 2~4 个请求，而请求层超时仅 10s 且每个失败都单独弹窗。修复集中在 `src/api/requestPolicy.js`（纯逻辑）与 `src/api/request.js`，**全部由 `onlineMode` 门控，Web 端行为完全不变**：
+真机测试中曾出现「首次登录报网络错误，重试即成功」与「快速切换菜单连续弹多个 10000ms 超时、数据不显示」。根因：无 keep-alive 导致每次切页并发 2~4 个请求，请求层超时仅 10s 且每个失败都单独弹窗（**请求彻底卡死、数据全 0 则是 CapacitorHttp 桥接回调丢失，已通过关闭 CapacitorHttp + nginx CORS 根治，见上节**）。本节策略只处理普通网络抖动，集中在 `src/api/requestPolicy.js`（纯逻辑）与 `src/api/request.js`，**全部由 `onlineMode` 门控，Web 端行为完全不变**：
 
 | 策略 | 在线模式 | Web 端 |
 | ---- | ---- | ---- |

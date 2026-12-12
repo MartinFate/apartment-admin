@@ -4,13 +4,16 @@
 // 该函数会把 request.js 切到在线策略。Web 版永不调用，行为与历史版本完全一致。
 //
 // 背景（真机反馈）：
-//  1) 首次登录偶发「网络错误」，再点一次成功 —— CapacitorHttp 原生层冷启动/瞬时抖动；
-//  2) 快速切换菜单时无 keep-alive，每次 mount 并发 2~4 个请求，10s 超时后连续弹多个错误。
+//  1) 首次登录偶发「网络错误」，再点一次成功 —— 网络瞬时抖动；
+//  2) 快速切换菜单时无 keep-alive，每次 mount 并发 2~4 个请求，多个失败连续弹窗。
 //
 // 对策：在线模式放宽超时 + 对幂等读/登录自动重试一次 + 错误 toast 去重。
+// 注：请求卡死（Promise 永不返回）的根因是 CapacitorHttp 原生桥接回调丢失，
+// 已通过 capacitor.config.json 关闭 CapacitorHttp、改走标准 XHR + CT105 nginx CORS 根治；
+// 本策略仅处理普通网络抖动，不负责解决桥接卡死。
 
 export const WEB_TIMEOUT = 10000   // Web 版历史值，保持不变
-export const ONLINE_TIMEOUT = 30000 // 在线模式：局域网+原生桥接，放宽到 30s
+export const ONLINE_TIMEOUT = 30000 // 在线模式：局域网+WebView 标准请求，放宽到 30s
 export const MAX_RETRY = 1          // 最多重试一次，避免请求风暴
 export const RETRY_DELAY_MS = 400   // 重试前短暂等待，给原生层/服务器喘息
 export const TOAST_DEDUPE_MS = 2500 // 相同错误在该窗口内只提示一次
