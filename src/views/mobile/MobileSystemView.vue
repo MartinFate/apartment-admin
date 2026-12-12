@@ -9,6 +9,17 @@
       阶段一（本地部署）已实现账号与登录边界；角色用于标识职责，门店级数据隔离将在上云多人时启用。
     </div>
 
+    <!-- 本地单机版专用：整库备份与恢复（Web 版不渲染） -->
+    <template v-if="isLocal">
+      <div class="grp">本地账本备份</div>
+      <van-cell-group inset>
+        <van-cell title="导出备份" label="含全部数据与附件，写入手机文档目录" is-link @click="exportBackup" />
+        <van-cell title="从备份恢复" label="恢复前会自动再导出一份当前快照" is-link @click="pickBackup" />
+      </van-cell-group>
+      <input ref="fileInput" type="file" accept="application/json,.json" style="display:none" @change="restoreBackup" />
+      <div class="note">备份文件含身份证照片，请妥善保管，不要上传网盘或发到群聊。</div>
+    </template>
+
     <van-empty v-if="!list.length" description="暂无账号" />
 
     <div v-else class="list">
@@ -115,8 +126,10 @@ import { useRouter } from 'vue-router'
 import {
   Button as VanButton,
   Empty as VanEmpty,
+  Cell as VanCell,
   CellGroup as VanCellGroup,
   Field as VanField,
+  showConfirmDialog,
   showToast
 } from 'vant'
 import './vant.css'
@@ -128,6 +141,41 @@ import { useAuthStore } from '@/store/auth'
 
 const router = useRouter()
 const auth = useAuthStore()
+
+const isLocal = import.meta.env.VITE_LOCAL === '1'
+const fileInput = ref(null)
+let backupApiRef = null
+if (isLocal) {
+  // 动态取，避免 Web 版打包时解析 backupApi 这个不存在的命名导出
+  import('@/api').then((mod) => { backupApiRef = mod.backupApi })
+}
+
+async function exportBackup() {
+  try {
+    const name = await backupApiRef.saveBackup()
+    showToast(`已导出：${name}`)
+  } catch (e) {
+    showToast(e?.message || '导出失败')
+  }
+}
+
+function pickBackup() {
+  fileInput.value?.click()
+}
+
+async function restoreBackup(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  try {
+    await showConfirmDialog({ title: '从备份恢复', message: '当前数据会被备份内容覆盖，确定继续吗？' })
+    await backupApiRef.restoreFromText(await file.text())
+    showToast('恢复完成')
+    fetchUsers()
+  } catch (e) {
+    if (e !== 'cancel') showToast(e?.message || '恢复失败')
+  }
+}
 
 const list = ref([])
 const stores = ref([])

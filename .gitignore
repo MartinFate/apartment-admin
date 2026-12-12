@@ -4,9 +4,15 @@ node_modules/
 
 # ===== 构建产物 =====
 dist/
+# 本地单机版前端产物（cap:apk 自动重建）
+dist-local/
 dist-test/
 .vite/
 *.tsbuildinfo
+
+# ===== Android 原生工程（cap:add / cap:apk 生成，非源码）=====
+android/
+*.apk
 
 # ===== 环境变量与密钥 =====
 .env

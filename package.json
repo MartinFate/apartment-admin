@@ -7,12 +7,27 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:local": "node scripts/build-local.mjs",
+    "local:deps": "npm install @capacitor/core@8.7.1 @capacitor/cli@8.7.1 @capacitor/android@8.7.1 @capacitor-community/sqlite@8.1.1 @capacitor/preferences@8.0.1 @capacitor/filesystem@8.1.6 @capgo/capacitor-native-biometric@8.9.3 capacitor-secure-storage-plugin@0.14.2",
+    "cap:add": "npx cap add android",
+    "cap:sync": "npx cap sync android",
+    "cap:open": "npx cap open android",
+    "cap:doctor": "node scripts/cap-doctor.mjs",
+    "cap:apk": "node scripts/build-apk.mjs"
   },
   "dependencies": {
     "@ant-design/icons-vue": "^7.0.1",
+    "@capacitor-community/sqlite": "^8.1.1",
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/cli": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/preferences": "^8.0.1",
+    "@capgo/capacitor-native-biometric": "^8.9.3",
     "ant-design-vue": "^4.2.6",
     "axios": "^1.7.7",
+    "capacitor-secure-storage-plugin": "^0.14.2",
     "pinia": "^2.2.4",
     "unplugin-vue-components": "^32.1.0",
     "vant": "^4.10.2",

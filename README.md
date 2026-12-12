@@ -1,6 +1,8 @@
 # 公寓管理系统（apartment-admin）
 
-功能基线见 `docs/PRD.md`（**v1.9**）。技术栈：Vue 3 + Vite + Ant Design Vue 4（桌面）/ Vant 4（移动）+ Pinia + Vue Router 4；同一 URL 按屏宽自动分叉渲染。所有数据走 `/api` 真实后端（Node + Express + better-sqlite3 + JWT），**无 mock**。
+功能基线见 `docs/PRD.md`（**v1.9**）。技术栈：Vue 3 + Vite + Ant Design Vue 4（桌面）/ Vant 4（移动）+ Pinia + Vue Router 4；同一 URL 按屏宽自动分叉渲染。Web 版所有数据走 `/api` 真实后端（Node + Express + better-sqlite3 + JWT），**无 mock**。
+
+另提供**安卓本地单机版 APK**（完全离线、一台设备一个账号、PII 加密存储、不连服务器；支持首次创建时选「免 PIN 自动解锁」用设备硬件密钥，或 PIN / 生物识别解锁；首次启动内置 CT105 业务数据便于测试，不含证件附件）：代码在 `src/local/`，构建与验证清单见 `docs/ANDROID-LOCAL.md`。
 
 > **公开仓库说明**：文档里的内网 IP 与容器编号均为示例值，请按实际环境配置。`server/data/`（数据库）、`server/uploads/`（身份证 / 合同附件）、`server/.env`（密钥与 Webhook）、`deploy/.env.local`（目标主机）均已被 `.gitignore` 排除，**切勿提交**。
 

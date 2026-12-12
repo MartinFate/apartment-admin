@@ -1,0 +1,24 @@
+{
+  "appId": "com.mlin.apartment.local",
+  "appName": "公寓账本",
+  "webDir": "dist-local",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorSQLite": {
+      "androidIsEncryption": true,
+      "iosIsEncryption": true,
+      "iosKeychainPrefix": "apartment-local"
+    },
+    "SQLite": {
+      "androidIsStorePath": false
+    },
+    "Biometrics": {
+      "title": "公寓账本",
+      "subtitle": "验证身份以解锁本地账本",
+      "fallbackTitle": "改用 PIN"
+    }
+  }
+}
