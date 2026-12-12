@@ -39,6 +39,18 @@
 
 在线模式通过 CapacitorHttp（原生层 HTTP）发请求，`capacitor.config.json` 已开启 `CapacitorHttp.enabled=true`，安卓清单已加 `usesCleartextTraffic=true` 以支持局域网 `http://` 明文；**因此无需改动 CT105 的 CORS 配置或生产环境**。`src/api/request.js` 与 `src/utils/authImage.js` 新增 `setApiBaseUrl()`，仅在在线模式由启动钩子注入服务器地址，Web 版不调用、行为不变。
 
+### 在线请求稳健性（v2 真机修复）
+
+真机测试中曾出现「首次登录报网络错误，重试即成功」与「快速切换菜单连续弹多个 10000ms 超时、数据不显示」。根因：CapacitorHttp 原生层冷启动瞬时抖动 + 无 keep-alive 导致每次切页并发 2~4 个请求，而请求层超时仅 10s 且每个失败都单独弹窗。修复集中在 `src/api/requestPolicy.js`（纯逻辑）与 `src/api/request.js`，**全部由 `onlineMode` 门控，Web 端行为完全不变**：
+
+| 策略 | 在线模式 | Web 端 |
+| ---- | ---- | ---- |
+| 超时 | 30s | 10s（历史值） |
+| 网络错误/超时重试 | GET/HEAD/登录 POST 自动重试 1 次（延迟 400ms） | 不重试 |
+| 错误 toast | 相同文案 2.5s 内只提示一次 | 每次都提示 |
+
+写请求（收款/退租/新增等 POST/PUT/DELETE）不自动重试，避免超时歧义下重复写；有 HTTP 响应（4xx/5xx）的请求也不重试。重试次数写在 `config.__retryCount` 上，杜绝无限重试与请求风暴。
+
 ## 1. 代码结构
 
 | 路径 | 作用 |
