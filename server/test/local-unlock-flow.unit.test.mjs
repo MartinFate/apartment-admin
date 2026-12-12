@@ -52,6 +52,19 @@ ok('重建流程先清凭据再删库', /clearCredentials\(\)[\s\S]*resetDb\(\)/
 ok('crypto 提供 clearCredentials 清除全部凭据', /export async function clearCredentials/.test(crypto))
 ok('db 提供 resetDb 删除库文件', /export async function resetDb/.test(db))
 
+// 事务嵌套 bug：run/exec 的 transaction 参数必须为 false，
+// 否则在 transaction() 块内调用会抛 beginTransactionAlready in transaction。
+ok('run 关闭自身事务（避免事务嵌套报错）',
+  /export async function run[\s\S]{0,160}conn\.run\(sql, values, false,/.test(db))
+ok('exec 关闭自身事务',
+  /export async function exec[\s\S]{0,160}conn\.execute\(sql, false/.test(db))
+ok('runSQL 的 transaction=true 会 beginTransaction（根因注释在码）',
+  /beginTransactionAlready in transaction/.test(db))
+
+// 种子导入失败时不应留下空数据连接。
+ok('seed 失败时重置 conn/连接状态',
+  /await seed\(\)[\s\S]{0,400}conn = null[\s\S]{0,60}throw e/.test(db))
+
 // 种子导入仍保留。
 ok('首次建库仍导入 CT105 种子', /await seed\(\)/.test(db) && /ct105-seed\.json/.test(db))
 

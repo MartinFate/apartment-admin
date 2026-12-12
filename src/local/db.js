@@ -37,7 +37,17 @@ export async function openDb(key) {
   }
   conn = c
   dbKey = key
-  await seed()
+  try {
+    await seed()
+  } catch (e) {
+    // 种子导入失败时不要留下一个"已解锁但空数据"的连接，否则用户会看到 0 数据
+    // 且下次 openDb 直接 return 旧连接，无法重试。重置状态让下次能干净重建。
+    try { await c.close() } catch { /* 忽略关闭异常 */ }
+    try { await sqlite.closeConnection(DB_NAME, false) } catch { /* 忽略 */ }
+    conn = null
+    dbKey = ''
+    throw e
+  }
   return conn
 }
 
@@ -86,14 +96,18 @@ export async function get(sql, values = []) {
   return rows[0] || null
 }
 
+// 注意：transaction 参数必须为 false。插件的 runSQL 里 transaction=true 会自行
+// beginTransaction()；若在 transaction() 块（已 begin）内调用会抛
+// "beginTransactionAlready in transaction"（种子导入/备份恢复必现）。
+// 事务统一由 transaction() 显式管理，单条语句用 SQLite 隐式事务自动提交即可。
 export async function run(sql, values = []) {
   if (!conn) throw new Error('数据库未解锁')
-  return conn.run(sql, values, true, 'no', false)
+  return conn.run(sql, values, false, 'no', false)
 }
 
 export async function exec(sql) {
   if (!conn) throw new Error('数据库未解锁')
-  return conn.execute(sql, true, false)
+  return conn.execute(sql, false, false)
 }
 
 export async function transaction(fn) {
