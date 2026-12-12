@@ -3,7 +3,7 @@
     <div class="lock-card">
       <div class="lock-icon">A</div>
       <h1 class="lock-title">公寓账本</h1>
-      <p class="lock-sub">{{ initialized ? '本地单机 · 输入 PIN 解锁' : '本地单机 · 首次使用请设置 PIN' }}</p>
+      <p class="lock-sub">{{ resetMode ? '本地单机 · 需要重建账本' : (initialized ? '本地单机 · 输入 PIN 解锁' : '本地单机 · 首次使用请设置 PIN') }}</p>
 
       <template v-if="!initialized">
         <label class="lock-label">本机使用者</label>
@@ -29,6 +29,11 @@
         <button class="lock-btn" :disabled="busy" @click="setup">{{ busy ? '正在初始化…' : '创建本地账本' }}</button>
       </template>
 
+      <template v-else-if="resetMode">
+        <p class="lock-hint warn">本地密钥失效或账本损坏，无法自动解锁。可重建账本（会清除本机数据后重新导入初始数据）。</p>
+        <button class="lock-btn" :disabled="busy" @click="rebuild">{{ busy ? '重建中…' : '重新创建本地账本' }}</button>
+      </template>
+
       <template v-else>
         <label class="lock-label">PIN</label>
         <input v-model="pin" class="lock-input" type="password" inputmode="numeric" placeholder="请输入 PIN" maxlength="12" @keyup.enter="unlock" />
@@ -52,6 +57,7 @@ import {
   createCredential,
   createHardwareCredential,
   setPref,
+  clearCredentials,
   isInitialized,
   verifyPin,
   readDbKey,
@@ -59,10 +65,11 @@ import {
   biometricsAvailable,
   biometricsEnabled
 } from './crypto'
-import { openDb } from './db'
+import { openDb, resetDb } from './db'
 
 const props = defineProps({
   initialized: { type: Boolean, default: false },
+  resetMode: { type: Boolean, default: false },
   onDone: { type: Function, required: true }
 })
 
@@ -102,11 +109,28 @@ async function setup() {
       key = (await createCredential(value, name)).key
       await setPref(PREF.bioEnabled, enableBio.value && bioAvailable.value ? '1' : '0')
     }
-    await setPref(PREF.initialized, '1')
+    // 先建库成功再置 initialized，避免建库失败却留下"已初始化"标记，
+    // 导致下次启动误判为已解锁、回退到要求 PIN 的死路。
     await finish(key)
+    await setPref(PREF.initialized, '1')
   } catch (e) {
     error.value = e?.message || '初始化失败，请重试'
   } finally {
+    busy.value = false
+  }
+}
+
+// 免 PIN 模式自动解锁失败后的自救：清凭据 + 删坏库 + 重启应用回到首次创建界面。
+async function rebuild() {
+  error.value = ''
+  busy.value = true
+  try {
+    await clearCredentials()
+    await resetDb()
+    // 重启后 prepareLocal 读到 initialized=false，回到首次创建界面
+    window.location.reload()
+  } catch (e) {
+    error.value = e?.message || '重建失败，请重试'
     busy.value = false
   }
 }
@@ -152,6 +176,7 @@ async function unlockBio() {
 .lock-check { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 16px 0 0; color: var(--foreground, #1f1f1f); }
 .lock-check.fast { margin-top: 18px; padding: 10px 12px; background: #f0f5ff; border-radius: 8px; }
 .lock-hint { font-size: 12px; color: #595959; line-height: 1.6; margin: 8px 0 0; padding: 0 2px; }
+.lock-hint.warn { color: #cf1322; background: #fff2f0; padding: 10px 12px; border-radius: 8px; margin: 4px 0 0; }
 .lock-btn { width: 100%; height: 42px; margin-top: 20px; border: 0; border-radius: 8px; background: #1677ff; color: #fff; font-size: 15px; }
 .lock-btn:disabled { opacity: 0.55; }
 .lock-btn.ghost { background: transparent; border: 1px solid #1677ff; color: #1677ff; margin-top: 12px; }

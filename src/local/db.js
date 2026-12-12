@@ -20,15 +20,39 @@ export async function openDb(key) {
   // SQLiteDBConnection 的 open()/execute() 都是位置参数，不能传对象，
   // 否则 Android 原生层会把对象当 SQL 字符串处理，抛 .replace() on null。
   await sqlite.setEncryptionSecret(key)
-  const { result: exists } = await sqlite.isConnection(DB_NAME, false)
-  conn = exists
-    ? await sqlite.retrieveConnection(DB_NAME, false)
-    : await sqlite.createConnection(DB_NAME, true, 'encryption', 1, false)
-  await conn.open()
-  await conn.execute(SCHEMA_SQL)
+  // mode 必须是 'secret'：@capacitor-community/sqlite 里
+  // 'encryption' 表示「把已存在的明文库转换成加密库」，会对库文件调用
+  // UtilsSQLCipher.encrypt()，文件不存在时抛 "... not found"（首次建库必现）。
+  // 'secret' 才会用上面的密钥 openOrCreateDatabase，正确地新建/打开加密库。
+  // 先清理同名旧连接（可能是旧版用 encryption 模式注册的坏连接），确保始终用 secret 重建。
+  try { await sqlite.closeConnection(DB_NAME, false) } catch { /* 无同名连接时忽略 */ }
+  const c = await sqlite.createConnection(DB_NAME, true, 'secret', 1, false)
+  try {
+    await c.open()
+    await c.execute(SCHEMA_SQL)
+  } catch (e) {
+    // 打开失败不要把坏连接缓存到模块变量，否则下次 if(conn) return 直接返回坏对象。
+    try { await sqlite.closeConnection(DB_NAME, false) } catch { /* 连接可能尚未建立 */ }
+    throw e
+  }
+  conn = c
   dbKey = key
   await seed()
   return conn
+}
+
+// 供离线单测校验：新建加密库应使用的 mode。
+export const DB_MODE = 'secret'
+
+// 重置本地库：关闭连接并删除库文件，用于凭据失效后的重建自救。
+export async function resetDb() {
+  if (conn) {
+    try { await conn.close() } catch { /* 忽略关闭异常 */ }
+    conn = null
+  }
+  try { await sqlite.closeConnection(DB_NAME, false) } catch { /* 连接可能不存在 */ }
+  await CapacitorSQLite.deleteDatabase({ database: DB_NAME })
+  dbKey = ''
 }
 
 // 换 PIN 时必须 rekey，否则新密钥打不开旧数据

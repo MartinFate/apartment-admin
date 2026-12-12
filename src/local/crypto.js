@@ -117,6 +117,18 @@ export async function isNoPinMode() {
   return (await getPref(PREF.noPin)) === '1'
 }
 
+// 清除本地凭据与数据库密钥，让初始化失败（如首次建库报错）后能重新走创建流程。
+// 注意：这只删凭据，不删数据库文件；真正的库重建由 db.resetDb() 负责。
+export async function clearCredentials() {
+  await SecureStoragePlugin.remove({ key: DB_KEY })
+  for (const k of [
+    PREF.initialized, PREF.salt, PREF.pinHash, PREF.noPin,
+    PREF.bioEnabled, PREF.failCount, PREF.lockUntil, PREF.ownerName
+  ]) {
+    await removePref(k)
+  }
+}
+
 // 换 PIN：调用方须先用旧 key 打开库，拿到新 key 后执行 PRAGMA rekey 再调用本函数更新凭据
 export async function rotateCredential(pin, ownerName) {
   const salt = await getPref(PREF.salt)

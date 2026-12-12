@@ -24,7 +24,8 @@ export async function prepareLocal() {
 
   // 免 PIN 模式：直接从 Keystore 读硬件密钥打开库，跳过解锁界面。
   // 密钥仅在设备解锁后可由系统 Keystore 取出，安全性等同设备锁屏。
-  if (initialized && (await isNoPinMode())) {
+  const noPinMode = await isNoPinMode()
+  if (initialized && noPinMode) {
     const key = await readDbKey()
     if (key) {
       try {
@@ -32,7 +33,8 @@ export async function prepareLocal() {
         await setSessionUser()
         return
       } catch {
-        // 密钥失效（卸载重装、系统 Keystore 被清）时回退到解锁界面
+        // 密钥失效或库损坏：不能回退到 PIN 界面（免 PIN 用户从没设过 PIN），
+        // 标记为 resetMode，让解锁界面提供「重建账本」自救入口。
       }
     }
   }
@@ -40,6 +42,8 @@ export async function prepareLocal() {
   return new Promise((resolve) => {
     const holder = createApp(UnlockApp, {
       initialized,
+      // 免 PIN 模式但自动解锁失败时initialized 为 true 却没有 PIN，必须允许重建。
+      resetMode: !!(initialized && noPinMode),
       onDone: async () => {
         await setSessionUser()
         holder.unmount()
